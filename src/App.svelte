@@ -494,13 +494,13 @@
   };
   // back from the page cache, where pagehide left it quiet
   const pageshow = () => sound.quiet(document.hidden);
-  // a browser lets sound start only on a touch, a click or a key, and may say no
-  // to any one of them, so every one asks. a finger going down is not one of them
-  const WAKES = ["pointerdown", "pointerup", "touchend", "click", "keydown"];
-  const wake = (e: Event) => {
-    if (e.type === "pointerdown" && (e as PointerEvent).pointerType !== "mouse") return;
-    sound.wake();
-  };
+  // a browser lets sound start only on a touch, a click or a key, and may say no to any one of them, so
+  // every one asks, the finger going down first. she walks by dragging, so her first touch is a finger
+  // held down and moved: asking only once it lifted kept the game silent for that whole first walk, and
+  // an ipad may refuse the lift of a drag too. a no is not remembered: the next touch asks again.
+  // the device's own silent setting is left alone (no audio session type is set): that is hers to choose
+  const WAKES = ["touchstart", "pointerdown", "pointerup", "touchend", "click", "keydown"];
+  const wake = () => sound.wake();
 
   let installVisible = $state(false);
   let updateReady = $state(false);
