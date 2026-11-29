@@ -1415,14 +1415,17 @@ export function restore(raw: string | null, levels: LevelDef[]): World | null {
     back.sickIn = num(due) ? clamp(due, 0, l.sick.every * 1.3) : l.sick.every;
     back.alert = alertFrom(back, l);
     looseEnds(back, l);
+    unstick(back, l);
     const pk = got.picked as { n?: unknown; kind?: unknown } | null | undefined;
     back.picked = { n: typeof pk?.n === "number" && Number.isFinite(pk.n) && pk.n >= 0 ? pk.n : 0, kind: kind(pk?.kind) };
     back.took = tookFrom((w as Partial<Record<"took", unknown>>).took);
     // the nurse where she was in her office, or at her spot on a save from before she walked. whoever
     // she was treating she starts over with: a treatment is only a moment
+    // anywhere outside her office, she is back at her spot: she walks no route, so she never crosses a wall
     const nz = (w as Partial<Record<"nurse", unknown>>).nurse as Partial<Record<"x" | "y", unknown>> | null | undefined;
-    const ok = !!nz && typeof nz === "object" && num(nz.x) && num(nz.y) && nz.x >= 0 && nz.y >= 0 && nz.x <= l.size.w && nz.y <= l.size.h;
-    back.nurse = ok ? { x: nz!.x as number, y: nz!.y as number, patient: -1, t: 0 } : nurseHome(l);
+    const home = nurseHome(l), office = l.rooms.find((r) => inside(home, r.rect))?.rect;
+    const at = nz && typeof nz === "object" && num(nz.x) && num(nz.y) ? { x: nz.x, y: nz.y } : null;
+    back.nurse = at && office && inside(at, office, -(WALL / 2 + BODY)) ? { ...at, patient: -1, t: 0 } : home;
     // a hold half done when the game was put away starts over, the player's and every guard's: nobody
     // joins off a stale timer
     back.grab = null;
@@ -1438,6 +1441,39 @@ export function restore(raw: string | null, levels: LevelDef[]): World | null {
     return back;
   } catch {
     return null;
+  }
+}
+/** anyone saved where nobody can be now goes somewhere open, keeping all they have: inside a room that is
+ * shut (one laid since on floor that was open, like the gym on the yard, and not bought), or in a wall.
+ * the player stands at the start, staff at their home spot, a resident back in its own bed (or at the
+ * desk, with none). the player is checked with its body against the walls it bumps into */
+function unstick(w: World, l: LevelDef) {
+  const shut = l.rooms.filter((r) => !isOpen(w, r.locked));
+  const solid = (a: Agent) => walls(l, (r) => isOpen(w, r.locked), a.kind === "agent");
+  for (const a of w.agents) {
+    const ws = solid(a);
+    const gap = (r: Rect) => Math.hypot(Math.max(r.x - a.x, 0, a.x - (r.x + r.w)), Math.max(r.y - a.y, 0, a.y - (r.y + r.h)));
+    const stuck = shut.some((r) => inside(a, r.rect)) || ws.some((r) => (a.kind === "player" ? gap(r) < BODY - 0.5 : inside(a, r)));
+    if (!stuck) continue;
+    a.path = [];
+    a.trail = [];
+    if (a.kind === "player" || a.kind !== "agent") {
+      const to = a.kind === "player" ? l.start : l.helperHome;
+      a.x = to.x;
+      a.y = to.y;
+      continue;
+    }
+    const h = byId(l, a.house);
+    if (h?.kind === "house" && h.seats[a.slot]) {
+      const bed = h.seats[a.slot].at;
+      a.x = bed.x;
+      a.y = bed.y;
+      goHome(w, l, a);
+      continue;
+    }
+    const desk = all(l, "checkin")[0];
+    const spot = desk?.out[0] ?? l.start;
+    Object.assign(a, { x: spot.x, y: spot.y, state: "ready", house: "", slot: -1, leader: -1, station: "", seat: -1 });
   }
 }
 /** the saved incident. one from before riots is a squabble, as it was. a riot keeps its time, hold and
