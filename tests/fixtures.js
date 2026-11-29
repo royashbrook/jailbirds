@@ -38,6 +38,8 @@ export function quiet() {
 // the specs wait on what the game has done, never on how long the wall clock took.
 const SLOW = Number(process.env.SLOW_FRAMES || 0);
 function slowFrames(ms) {
+  // counted, so a test can see each page is slowed once and only once
+  window.__slowFrames = (window.__slowFrames ?? 0) + 1;
   const raf = window.requestAnimationFrame.bind(window);
   window.requestAnimationFrame = (cb) => setTimeout(() => raf(cb), ms);
 }
