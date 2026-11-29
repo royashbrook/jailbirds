@@ -473,8 +473,8 @@ her words: "i want to hire someone that collects the money for me and it just
 gos in my bank thing that holds my money". the bank is the money count up
 top. a hired collector walks to the most money waiting that no other collector
 is going for (the nearer of two the same): a desk's or the gym's pile of at
-least6, the coins in front of a cell, or a loose heap such as a squabble's
-reward, of at least3. it takes a heap whole, so it never leaves part of one,
+least 6, the coins in front of a cell, or a loose heap such as a squabble's
+reward, of at least 3. it takes a heap whole, so it never leaves part of one,
 and the money goes straight into the player's money. the screen flies a bill
 from the collector up to the count, which counts it in as it lands (with less
 motion it goes straight in). no pickup sound, no +n over the warden: that is
@@ -494,7 +494,7 @@ each a real thing in the jail, on its pad or by it. nothing walls anything off.
 |---|---:|---:|---|---|---|
 | collector2 | 250 /500 | 9 | (420,490) | collector | another collector |
 | flowers | 300 /600 | 10 | (40,292) | | flower beds along the cells' south wall |
-| bus2 | 450 /900 | 12 | (220,795) | | faster bus: every2.5s at240, blue |
+| bus2 | 450 /900 | 12 | (220,795) | | faster bus: every 2.5s at 240, blue |
 | posters | 600 /1200 | 14 | (40,292) | flowers | a poster in every open cell |
 | hoop | 800 /1600 | 16 | (740,135) | gymfast2 | a basketball hoop by the east fence |
 | lights | 1000 /2000 | 18 | (240,540) | canteen3 | coloured lights round the canteen |
@@ -503,7 +503,7 @@ each a real thing in the jail, on its pad or by it. nothing walls anything off.
 | teddies | 1700 /3400 | 24 | (850,560) | carebeds | a teddy on each open care bed |
 | goldkit | 2400 /4800 | 28 | (740,70) | gymkit | the gym's kit in gold |
 | bunting | 3000 /6000 | 32 | (40,292) | posters | flags over the corridor |
-| bus3 | 3900 /7800 | 36 | (220,795) | bus2 | fastest bus: every1.5s at300, pink and gold |
+| bus3 | 3900 /7800 | 36 | (220,795) | bus2 | fastest bus: every 1.5s at 300, pink and gold |
 | oven | 4800 /9600 | 40 | (370,490) | kitchen3 | a pizza oven in the kitchen |
 | statue | 6900 /13800 | 48 | (918,760) | | a gold statue of the warden, where its pad was |
 | balloon | 8100 /16200 | 52 | (918,560) | | a hot air balloon beyond the north fence |
