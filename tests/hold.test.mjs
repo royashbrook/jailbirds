@@ -202,9 +202,14 @@ test("a guard holds as the player does: the hold that completes first wins, and 
   assert.equal(held.leader, guard.id);
   assert.equal(a.w.grab, null, "ended the same step");
   assert.equal(line(a.w).length, 0);
-  // from here the two hold whoever is left, and nobody is ever in two lines
-  still(a.w, STEPS * 2);
-  for (const b of inmates(a.w)) assert.ok(!(line(a.w).includes(b) && followers(a.w, guard).includes(b)), "never in two lines");
+  // the one full ring took that one only, though another stood in reach: the next starts from nothing
+  const other = inmates(a.w).find((b) => b.state === "ready" && b !== held && Math.hypot(b.x - guard.x, b.y - guard.y) <= PICKUP_RADIUS);
+  assert.ok(other, "someone else in the guard's reach");
+  assert.deepEqual(ids(followers(a.w, guard)), [held.id], "one ring, one person");
+  step(a.w, LEVELS, STILL);
+  assert.equal(guard.grab.id, other.id);
+  assert.ok(close(guard.grab.t, DT), "its own hold, from nothing");
+  assert.equal(other.state, "ready");
 
   // the guard gets there the very step the hold fills: the player acts first and has them, once
   const b = checkedIn();
@@ -219,19 +224,24 @@ test("a guard holds as the player does: the hold that completes first wins, and 
 });
 
 test("a guard stands still by someone for the same HOLD before they join it, one at a time, and a reload starts it over", () => {
-  // a hungry one waiting at the first cell's door, and a guard there to take them
+  // two hungry ones waiting at the first cell's door, both in the guard's reach, and room for both in its line
   const w = create(LEVELS, 0, 7);
   w.ride.t = 9999;
   w.fightIn = 1e9;
-  const c0 = station("c0"), bed = c0.seats[0].at;
+  const c0 = station("c0");
   player(w).x = HALL.x;
   const guard = hire(w, "escort", c0.at);
-  const hungry = follower(w, guard, 0, { state: "home", leader: -1, house: "c0", slot: 0, x: bed.x, y: bed.y, rest: SETTLE + 1 });
-  hungry.needs.food = 0.1;
+  const [hungry, next] = [0, 1].map((slot) => {
+    const bed = c0.seats[slot].at;
+    const b = follower(w, guard, slot, { state: "home", leader: -1, house: "c0", slot, x: bed.x, y: bed.y, rest: SETTLE + 1 });
+    b.needs.food = 0.1;
+    return b;
+  });
   for (let i = 1; i < STEPS; i++) {
     step(w, LEVELS, STILL);
     assert.equal(hungry.state, "home", `not yet after ${i} steps`);
-    assert.equal(guard.grab?.id, hungry.id, "the guard holds them");
+    assert.equal(next.state, "home");
+    assert.equal(guard.grab?.id, hungry.id, "the guard holds the lowest id");
     assert.ok(close(guard.grab.t, i * DT));
     assert.equal(guard.moving, false, "standing still for it");
   }
@@ -241,7 +251,18 @@ test("a guard stands still by someone for the same HOLD before they join it, one
   step(w, LEVELS, STILL);
   assert.equal(hungry.state, "follow", "full: they join");
   assert.equal(hungry.leader, guard.id);
+  assert.equal(next.state, "home", "one ring, one person: the other did not come with them");
   assert.equal(guard.grab, null);
+  // the other one gets a ring of their own, from nothing, and joins only once it is full
+  for (let i = 1; i < STEPS; i++) {
+    step(w, LEVELS, STILL);
+    assert.equal(next.state, "home", `the second not yet after ${i} steps`);
+    assert.equal(guard.grab?.id, next.id);
+    assert.ok(close(guard.grab.t, i * DT));
+  }
+  step(w, LEVELS, STILL);
+  assert.equal(next.state, "follow");
+  assert.deepEqual(ids(followers(w, guard)), [hungry.id, next.id], "one at a time, in order");
   const again = back.agents.find((a) => a.id === hungry.id);
   still(back, STEPS - 1);
   assert.equal(again.state, "home", "the steps before the reload count for nothing");
