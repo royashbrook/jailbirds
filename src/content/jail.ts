@@ -17,6 +17,8 @@ const GYM: Rect = { x: 780, y: 20, w: 160, h: 190 };
 /** what there is to do in the gym, row by row: a treadmill, a barbell and a punching bag in each. the
  * front row comes with the room, the back one with more kit */
 const GYM_KIT = ["treadmill", "barbell", "bag"] as const;
+/** where the fountain and the statue stand, each on its own pad in the quiet corner east of the cook's training */
+const FOUNTAIN = { x: 918, y: 650 }, STATUE = { x: 918, y: 760 };
 
 function jail(n: number, name: string, scale: number, next?: string): LevelDef {
   const cost = (c: number) => Math.round(c * scale);
@@ -60,7 +62,11 @@ function jail(n: number, name: string, scale: number, next?: string): LevelDef {
     };
   };
   const stations: AnyStation[] = [
-    { id: "bus", kind: "spawn", at: { x: 140, y: 806 }, roadY: 840, stopX: 150, load: 3, gap: 4, via: [{ x: 140, y: 745 }] },
+    {
+      id: "bus", kind: "spawn", at: { x: 140, y: 806 }, roadY: 840, stopX: 150, load: 3, gap: 4, via: [{ x: 140, y: 745 }],
+      // a faster bus drives quicker and comes back sooner
+      tiers: [{ pad: "bus2", every: 2.5, speed: 240 }, { pad: "bus3", every: 1.5, speed: 300 }],
+    },
     {
       id: "desk", kind: "checkin", look: "desk", prop: { x: 60, y: 600, w: 160, h: 30 }, at: { x: 140, y: 582 }, r: 26,
       queue: [650, 674, 698, 722].map((y) => ({ x: 140, y })), out: [655, 680, 705, 730].map((y) => ({ x: 228, y })),
@@ -169,6 +175,30 @@ function jail(n: number, name: string, scale: number, next?: string): LevelDef {
     { id: "cookcarry2", cost: cost(120), at: { x: 850, y: 765 }, rank: 5, after: "cook", unlock: { helperCarry: 5 }, label: "cook: 5 trays" },
     { id: "cookcarry3", cost: cost(220), at: { x: 850, y: 765 }, rank: 8, after: "cookcarry2", unlock: { helperCarry: 6 }, label: "cook: 6 trays" },
   );
+  // past level 8, for a jail with everything: things to see, each a real thing in the jail, on its pad or
+  // by it, and something new every few levels up to 60. the price grows about with the level squared, so
+  // each one is a few minutes' play at the level it opens
+  const later = (id: string, c: number, rank: number, at: { x: number; y: number }, label: string, after?: string, unlock = {}): PadDef =>
+    ({ id, cost: cost(c), at, rank, after, unlock, label });
+  const CORNER = { x: 40, y: 292 }, STOP = { x: 220, y: 795 };
+  pads.push(
+    later("collector2", 250, 9, { x: 420, y: 490 }, "another collector", "collector", { helper: "collector" }),
+    later("flowers", 300, 10, CORNER, "flower beds"),
+    later("bus2", 450, 12, STOP, "faster bus"),
+    later("posters", 600, 14, CORNER, "cell posters", "flowers"),
+    later("hoop", 800, 16, { x: 740, y: 135 }, "basketball hoop", "gymfast2"),
+    later("lights", 1000, 18, { x: 240, y: 540 }, "canteen lights", "canteen3"),
+    later("fountain", 1200, 20, FOUNTAIN, "fountain"),
+    later("ducks", 1450, 22, { x: 735, y: 560 }, "rubber ducks", "wash3"),
+    later("teddies", 1700, 24, { x: 850, y: 560 }, "teddy bears", "carebeds"),
+    later("goldkit", 2400, 28, { x: 740, y: 70 }, "gold gym kit", "gymkit"),
+    later("bunting", 3000, 32, CORNER, "bunting flags", "posters"),
+    later("bus3", 3900, 36, STOP, "even faster bus", "bus2"),
+    later("oven", 4800, 40, { x: 370, y: 490 }, "pizza oven", "kitchen3"),
+    later("statue", 6900, 48, STATUE, "gold statue"),
+    later("balloon", 8100, 52, { x: 918, y: 560 }, "hot air balloon"),
+    later("rainbow", 10000, 60, { x: 740, y: 135 }, "rainbow", "hoop"),
+  );
   // paid once, it opens the jail it names on the map. she stays where she is until she goes
   if (next) pads.push({ id: "next", cost: cost(200), at: { x: 320, y: 785 }, rank: 6, unlock: { level: next }, label: "next jail" });
   return {
@@ -195,6 +225,23 @@ function jail(n: number, name: string, scale: number, next?: string): LevelDef {
       },
     },
     fights: { every: 80, crossEvery: 25, settle: 1.2, reward: 6, minPop: 4 },
+    // what each of the later pads puts in the jail: drawn only, nobody walks round it or uses it. the ones
+    // that dress a room (the posters, the ducks, the teddies) the skin places by its seats
+    decor: [
+      { pad: "flowers", look: "flowers", at: { x: 20, y: 270 } },
+      { pad: "posters", look: "posters", at: { x: 20, y: 20 } },
+      { pad: "bunting", look: "bunting", at: { x: 20, y: 290 } },
+      { pad: "hoop", look: "hoop", at: { x: 948, y: 262 } },
+      { pad: "lights", look: "lights", at: { x: 20, y: 310 } },
+      { pad: "fountain", look: "fountain", at: FOUNTAIN },
+      { pad: "ducks", look: "ducks", at: { x: 500, y: 310 } },
+      { pad: "teddies", look: "teddies", at: { x: 760, y: 310 } },
+      { pad: "goldkit", look: "goldkit", at: GYM },
+      { pad: "oven", look: "oven", at: { x: 446, y: 438 } },
+      { pad: "statue", look: "statue", at: STATUE },
+      { pad: "balloon", look: "balloon", at: { x: 560, y: -120 } },
+      { pad: "rainbow", look: "rainbow", at: { x: 480, y: -90 } },
+    ],
     // starting picks, not measured balance: the corridor below the cells is where they gather
     riot: { rank: 3, min: 3, max: 4, warn: 5, hold: 3, calm: 30, bump: 20, at: { x: 360, y: 210 } },
     // a starting pick, not measured balance

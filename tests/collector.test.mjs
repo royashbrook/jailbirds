@@ -334,7 +334,7 @@ test("a save with coins in the old safe and in a collector's bag: all in the ban
 });
 
 test("the next jail pad: the money and the collector stay in this jail, less only the price", () => {
-  // no money moves between jails (agreed with ludo)
+  // no money moves between jails
   const { w } = hired();
   w.rank = 6;
   w.coins = 500;

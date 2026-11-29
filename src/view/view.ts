@@ -268,6 +268,10 @@ const CLOUD = "#9ea4ad";
 /** where the lumps of a clogged toilet sit, from the toilet, for each level past the first: out on the
  * floor in front of it, spreading towards where it is cleaned from */
 const SPREAD = [[-8, 11], [-15, 15], [-6, 19]] as const;
+/** the bus's body, roof and stripe: the yellow one, then a faster blue one, then the fastest, pink with gold */
+export const BUS_PAINT = [["#f2b84b", "#ffd27a", "#ffffff"], ["#5cb8ee", "#cfeeff", "#ffffff"], ["#ff6b9a", "#ffd0e0", "#ffcf33"]] as const;
+/** how far south of the sky's things the camera must be to draw them */
+const SKY_MARGIN = 40;
 /** money is drawn as little flat bills, not coins: long, thin and wide */
 export const BILL = { w: 9, h: 0.6, d: 5 };
 export const billGeometry = () => new BoxGeometry(BILL.w, BILL.h, BILL.d);
@@ -638,6 +642,9 @@ export function createView(canvas: HTMLCanvasElement, skin: Skin) {
     const fx = mp ? mp.x + (me.x - mp.x) * alpha : me.x, fy = mp ? mp.y + (me.y - mp.y) * alpha : me.y;
     built?.wallFocus.set(fx, fy);
     frame({ x: fx, y: fy, h: lift(w) }, dt, settings);
+    // the balloon and the rainbow are beyond the north fence: once the camera has turned round past them
+    // they would stand between it and the jail, so they are only drawn in front of it
+    if (built) built.sky.visible = camera.position.z > built.skyZ + SKY_MARGIN;
 
     forget(w, headings);
     for (const p of partList) p.used = 0;
@@ -876,6 +883,9 @@ export function createView(canvas: HTMLCanvasElement, skin: Skin) {
     const spawn = l.stations.find((s) => s.kind === "spawn") as S<"spawn"> | undefined;
     bus.group.visible = !!spawn && w.ride.state !== "away";
     if (spawn) {
+      // a faster bus bought gets its own paint, so she can see the new one come in
+      const stage = spawn.tiers?.findLastIndex((t) => isOpen(w, t.pad)) ?? -1;
+      bus.paint(stage + 1);
       bus.group.position.set(w.ride.x, 0, spawn.roadY + 6);
       for (const wh of bus.wheels) wh.rotation.y = -w.ride.x / 8;
       bus.riders.visible = w.ride.state === "in";
@@ -1002,6 +1012,9 @@ export function createView(canvas: HTMLCanvasElement, skin: Skin) {
       nurseNow: { ...nurseNow },
       tiers: built?.tiers ?? 0,
       training: built?.training ?? 0,
+      decor: built?.decor ?? 0,
+      sky: !!built?.sky.visible,
+      bus: bus.painted(),
       rubble: {
         rooms: built ? [...built.rubble] : [], stones: built?.stones ?? 0, builds,
         clearing: reveals.map((r) => r.room.id), revealed: revealed.map((r) => ({ ...r })),
@@ -1029,9 +1042,24 @@ function blobTexture() {
 function makeBus() {
   const group = new Group();
   const mat = (c: string) => new MeshLambertMaterial({ color: c });
-  const body = new Mesh(new BoxGeometry(110, 30, 38), mat("#f2b84b"));
+  const body = new Mesh(new BoxGeometry(110, 30, 38), mat(BUS_PAINT[0][0]));
   body.position.y = 21;
-  const roof = new Mesh(new BoxGeometry(104, 4, 34), mat("#ffd27a"));
+  const roof = new Mesh(new BoxGeometry(104, 4, 34), mat(BUS_PAINT[0][1]));
+  // a stripe along each side, shown on a faster bus
+  const stripe = new Mesh(new BoxGeometry(112, 5, 39), mat("#ffffff"));
+  stripe.position.y = 14;
+  stripe.visible = false;
+  group.add(stripe);
+  let painted = 0;
+  const paint = (stage: number) => {
+    const k = Math.min(stage, BUS_PAINT.length - 1);
+    if (k === painted) return;
+    painted = k;
+    (body.material as MeshLambertMaterial).color.set(BUS_PAINT[k][0]);
+    (roof.material as MeshLambertMaterial).color.set(BUS_PAINT[k][1]);
+    (stripe.material as MeshLambertMaterial).color.set(BUS_PAINT[k][2]);
+    stripe.visible = k > 0;
+  };
   roof.position.y = 38;
   const glass = mat("#cfeeff");
   const riders = new Group();
@@ -1055,7 +1083,7 @@ function makeBus() {
       group.add(wh);
     }
   group.add(body, roof, riders);
-  return { group, wheels, riders };
+  return { group, wheels, riders, paint, painted: () => painted };
 }
 
 /** a white unicorn facing +z: body, four legs that swing from the hip, a neck and head, a gold horn,

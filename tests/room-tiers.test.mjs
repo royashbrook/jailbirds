@@ -65,7 +65,8 @@ for(let level=0;level<2;level++){
   const l=LEVELS[level],tier=p=>/tier[23]$|^(kitchen|canteen|wash)[23]$/.test(p.id);
   for(const p of l.pads.filter(tier)){
    const w=quiet(level);w.rank=10;w.coins=1;
-   w.bought=l.pads.filter(p=>!tier(p)).map(p=>p.id);
+   // what comes after a room stage (canteen lights, the ducks, the oven; #70) is not bought before the stage is
+   w.bought=l.pads.filter(p=>!tier(p)&&!(p.after&&tier({id:p.after}))).map(p=>p.id);
    if(p.after&&!w.bought.includes(p.after))w.bought.push(p.after);
    w.paid[p.id]=p.cost-1;
    const back=restore(JSON.stringify(w),LEVELS);

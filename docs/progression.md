@@ -464,3 +464,52 @@ confirms the rooms/staff/upgrade family. [Codigames' own guidance](https://codig
 is a secondary reference for distinct cell/service improvements. these inform
 the genre direction, not our exact layouts, prices or recovery rules above.
 the contract is an original design. its tuning still needs measured play.
+
+## #70 part 2: a collector that banks, more to buy, sound at start
+
+### the collector banks
+
+her words: "i want to hire someone that collects the money for me and it just
+gos in my bank thing that holds my money". the bank is the money count up
+top. a hired collector walks to the most money waiting that no other collector
+is going for (the nearer of two the same): a desk's or the gym's pile of at
+least6, the coins in front of a cell, or a loose heap such as a squabble's
+reward, of at least3. it takes a heap whole, so it never leaves part of one,
+and the money goes straight into the player's money. the screen flies a bill
+from the collector up to the count, which counts it in as it lands (with less
+motion it goes straight in). no pickup sound, no +n over the warden: that is
+the player's own. the player still comes first: a pile or coin both reach in
+one step is hers.
+
+there is no safe. an older save's safe pile and any collector's bag go into
+the money as it opens, once: the safe pile and the bag are gone in the same
+snapshot, so a reload never doubles them. `banked` on a collector counts what
+it has put in, for the screen; nothing else is saved.
+
+### the later pads
+
+each a real thing in the jail, on its pad or by it. nothing walls anything off.
+
+| pad | pine / desert | level | where | after | what |
+|---|---:|---:|---|---|---|
+| collector2 | 250 /500 | 9 | (420,490) | collector | another collector |
+| flowers | 300 /600 | 10 | (40,292) | | flower beds along the cells' south wall |
+| bus2 | 450 /900 | 12 | (220,795) | | faster bus: every2.5s at240, blue |
+| posters | 600 /1200 | 14 | (40,292) | flowers | a poster in every open cell |
+| hoop | 800 /1600 | 16 | (740,135) | gymfast2 | a basketball hoop by the east fence |
+| lights | 1000 /2000 | 18 | (240,540) | canteen3 | coloured lights round the canteen |
+| fountain | 1200 /2400 | 20 | (918,650) | | a fountain, where its pad was |
+| ducks | 1450 /2900 | 22 | (735,560) | wash3 | a rubber duck in each open shower |
+| teddies | 1700 /3400 | 24 | (850,560) | carebeds | a teddy on each open care bed |
+| goldkit | 2400 /4800 | 28 | (740,70) | gymkit | the gym's kit in gold |
+| bunting | 3000 /6000 | 32 | (40,292) | posters | flags over the corridor |
+| bus3 | 3900 /7800 | 36 | (220,795) | bus2 | fastest bus: every1.5s at300, pink and gold |
+| oven | 4800 /9600 | 40 | (370,490) | kitchen3 | a pizza oven in the kitchen |
+| statue | 6900 /13800 | 48 | (918,760) | | a gold statue of the warden, where its pad was |
+| balloon | 8100 /16200 | 52 | (918,560) | | a hot air balloon beyond the north fence |
+| rainbow | 10000 /20000 | 60 | (740,135) | hoop | a rainbow beyond the north fence |
+
+no two standing areas on offer at once meet; a pad on another's spot comes
+after it. the balloon and the rainbow stand beyond the north fence and are
+drawn only while the camera is south of them, so a turned view never has them
+between it and the jail. old saves get all of these on offer, nothing given.

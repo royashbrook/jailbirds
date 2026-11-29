@@ -20,6 +20,8 @@ export const PICKUP_RADIUS = 40;
 export const FOLLOW_GAP = 18;
 export const HELPER_LINE = 2;
 export const HELPER_CARRY = 4;
+/** how fast the ride drives in and out, before a faster one is bought */
+export const RIDE_SPEED = 180;
 export const CLEAN_TIME = 0.4;
 /** how long the player, or a guard, stands still by someone before they join the line, in seconds */
 export const HOLD = 0.6;
@@ -953,7 +955,9 @@ function arrivals(w: World, l: LevelDef) {
   const st = all(l, "spawn")[0];
   const desk = all(l, "checkin")[0];
   if (!st || !desk) return;
-  const ride = w.ride, speed = 180;
+  // a faster ride bought drives quicker and waits less between rides
+  const tier = stationTier(w, st);
+  const ride = w.ride, speed = tier?.speed ?? RIDE_SPEED;
   const coming = w.agents.filter((a) => a.state === "arrive" || a.state === "queue").length;
   if (ride.state === "away") {
     ride.t -= DT;
@@ -976,7 +980,7 @@ function arrivals(w: World, l: LevelDef) {
     ride.x += speed * DT;
     if (ride.x > l.size.w + 100) {
       ride.state = "away";
-      ride.t = st.gap;
+      ride.t = tier?.every ?? st.gap;
     }
   }
   // the queue shuffles up one place at a time
