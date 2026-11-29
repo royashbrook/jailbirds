@@ -13,10 +13,14 @@ import {
   type Material,
 } from "three";
 import { WALL, walls } from "../engine/geom.ts";
-import { CLEAN_TIME, DIRT_MAX, dirtSpots, inCare, isDone, isOpen, mood, nurseAt, padVisible, resting, STAMP_AT, STAMP_HOLD, stampAt, stamped } from "../engine/sim.ts";
+import {
+  CLEAN_TIME, DIRT_MAX, dirtSpots, inCare, isDone, isOpen, mood, nurseAt, padVisible, pileAt, resting, STAMP_AT, STAMP_HOLD, stampAt, stamped,
+} from "../engine/sim.ts";
 import type { Agent, AnyStation, Coin, LevelDef, Mood, Rect, RoomDef, World } from "../engine/types.ts";
 import type { Action, Palette, Part, Pose, Skin } from "../skins/types.ts";
-import { buildScene, CARE_BED_SHAPE, HOME_BED_SHAPE, PAPER_TOP, rubbleStones, STAMP_PAD, stoneColour, stoneGeometry, type Built } from "./scene.ts";
+import {
+  BAG_AT, buildScene, CARE_BED_SHAPE, HOME_BED_SHAPE, PAPER_TOP, rubbleStones, STAMP_PAD, stoneColour, stoneGeometry, type Built,
+} from "./scene.ts";
 import type { CameraSettings } from "./camera.ts";
 
 /** where everyone stood one step ago, by id */
@@ -86,6 +90,17 @@ export function restIn(l: LevelDef, a: Agent, action: Action): { x: number; z: n
   return { x: seat.at.x, z: seat.at.y + CARE_BED_SHAPE.pillow + REST_HEAD, heading: 0, up: CARE_BED_SHAPE.sheetTop - REST_UNDER + 0.6 };
 }
 
+/** what is done at each kind of gym seat, by its look */
+export const GYM_MOVES: Record<string, Action> = { treadmill: "run", barbell: "lift", bag: "punch" };
+/** which way someone working out faces, and how far up they stand: side on along a treadmill, on its belt,
+ * side on to the bag, and facing out of the room with the barbell. null for anyone else */
+export function gymStance(action: Action): { heading: number; up: number } | null {
+  if (action === "run") return { heading: Math.PI / 2, up: 3 };
+  if (action === "punch") return { heading: Math.PI / 2, up: 0 };
+  if (action === "lift") return { heading: 0, up: 0 };
+  return null;
+}
+
 /** what a character is doing, for the skin to pose. only someone ok sleeps */
 export function actionOf(w: World, l: LevelDef, a: Agent): Action {
   if (a.state === "fight") return "fight";
@@ -96,7 +111,7 @@ export function actionOf(w: World, l: LevelDef, a: Agent): Action {
   if (a.state === "use") {
     const st = l.stations.find((s) => s.id === a.station);
     if (st?.kind === "sink") return a.carry ? "eat" : "sit";
-    if (st?.kind === "facility") return st.zone ? "wash" : "sit";
+    if (st?.kind === "facility") return st.zone ? "wash" : GYM_MOVES[st.seats[a.seat]?.look ?? ""] ?? "sit";
   }
   if (a.moving) return "walk";
   if (a.kind === "agent" && a.state === "home" && a.rest > 3 && mood(l, a) === "ok" && !isDone(l, a)) return "sleep";
@@ -221,6 +236,8 @@ const MAX_FLY = 48;
 const MAX_MESS = 40;
 const MAX_BAGS = 8;
 const BAG = "#c8a165";
+const MAX_PUNCH_BAGS = 8;
+const PUNCH_BAG = "#e5484d";
 /** the little grey cloud over someone upset */
 const CLOUD = "#9ea4ad";
 /** where the lumps of a clogged toilet sit, from the toilet, for each level past the first: out on the
@@ -291,6 +308,9 @@ export function createView(canvas: HTMLCanvasElement, skin: Skin) {
   const bags = pool(new SphereGeometry(4, 12, 10), MAX_BAGS);
   // three puffs of grey cloud over each upset head
   const puffs = pool(new SphereGeometry(1, 10, 8), MAX_CHARS * 3);
+  // the gym's punching bags, hung from their stands, swinging while someone punches
+  const punchBags = pool(new CylinderGeometry(BAG_AT.r, BAG_AT.r, BAG_AT.h, 14), MAX_PUNCH_BAGS);
+  let bagsDrawn = 0, bagsSwinging = 0;
   // a cell just cleared: its stones tumbling away and a puff of dust, or with less motion a soft glow
   // on its floor. made once, drawn only while a clearing lasts
   const rocks = pool(stoneGeometry(), MAX_ROCKS, new MeshLambertMaterial({ flatShading: true }));
@@ -619,6 +639,9 @@ export function createView(canvas: HTMLCanvasElement, skin: Skin) {
         heading += d * Math.min(1, dt * 14 * (own?.turn ?? 1));
       }
       if (action === "sleep") heading = Math.PI;
+      // working out: faced to the kit, and up on a treadmill's belt
+      const stance = gymStance(action);
+      if (stance) heading = stance.heading;
       // in a care bed: laid along it, head on its pillow, on top of its sheet
       const rest = restIn(l, a, action);
       if (rest) (x = rest.x), (z = rest.z), (heading = rest.heading);
@@ -654,7 +677,7 @@ export function createView(canvas: HTMLCanvasElement, skin: Skin) {
       const r = skin.model.root(pose);
       e.set(r.pitch, heading, 0, "YXZ");
       q.setFromEuler(e);
-      v.set(x, r.lift + up + (rest?.up ?? 0), z);
+      v.set(x, r.lift + up + (rest?.up ?? 0) + (stance?.up ?? 0), z);
       root.compose(v, q, one);
       skin.model.pose(pose, put);
       if (!mounted) blob(x, z, action === "sleep" ? 9 : 8);
@@ -732,16 +755,18 @@ export function createView(canvas: HTMLCanvasElement, skin: Skin) {
     if (lastFloor >= 0 && w.took.floor > lastFloor) for (const c of prevFloor) if (!nowFloor.has(c)) launch(c.x, c.y);
     [prevFloor, nowFloor] = [nowFloor, prevFloor];
     for (const s of l.stations) {
-      if (s.kind !== "checkin" && s.kind !== "release" && s.kind !== "safe") continue;
+      // the desks', the safe's, and any other station's that pays, like the gym's by its door
+      const at = pileAt(s);
+      if (!at) continue;
       const n = w.piles[s.id] ?? 0, took = w.took.piles[s.id] ?? 0, was = lastTook.get(s.id) ?? took;
-      if (lastFloor >= 0 && took > was) for (let k = 0; k < Math.min(8, took - was); k++) launch(s.pileAt.x + (k % 3) * 4 - 4, s.pileAt.y);
+      if (lastFloor >= 0 && took > was) for (let k = 0; k < Math.min(8, took - was); k++) launch(at.x + (k % 3) * 4 - 4, at.y);
       lastTook.set(s.id, took);
       // the safe's money sits on top of it, the desks' on the floor: two neat piles of bills,
       // flat, each one turned a hair so the pile does not look like one block
       const up = s.kind === "safe" ? SAFE_TOP : 0;
       for (let k = 0; k < Math.min(14, Math.ceil(n / 2)); k++) {
         const layer = Math.floor(k / 2);
-        coin(s.pileAt.x + (k % 2 ? 5.5 : -5.5), up + 0.3 + layer * 0.75, s.pileAt.y, ((layer % 3) - 1) * 0.07, 1, 0, layer & 1);
+        coin(at.x + (k % 2 ? 5.5 : -5.5), up + 0.3 + layer * 0.75, at.y, ((layer % 3) - 1) * 0.07, 1, 0, layer & 1);
       }
     }
     lastFloor = w.took.floor;
@@ -783,6 +808,27 @@ export function createView(canvas: HTMLCanvasElement, skin: Skin) {
         lump(sx, r * 1.1, sz, r * 0.6, 0.8);
       }
     }
+
+    // a punching bag at each open bag seat in the gym, knocked about while someone is at it
+    let kn = 0, swung = 0;
+    for (const s of l.stations) {
+      if (s.kind !== "facility" || s.look !== "gym") continue;
+      s.seats.forEach((seat, i) => {
+        if (seat.look !== "bag" || !isOpen(w, seat.locked) || kn >= MAX_PUNCH_BAGS) return;
+        const hit = w.agents.some((a) => a.state === "use" && a.station === s.id && a.seat === i);
+        const swing = hit ? 0.25 * (0.5 + 0.5 * Math.sin(t * 8)) : 0;
+        if (hit) swung++;
+        dummy.position.set(seat.at.x + BAG_AT.dx + Math.sin(swing) * BAG_AT.drop, BAG_AT.pivot - Math.cos(swing) * BAG_AT.drop, seat.at.y);
+        dummy.rotation.set(0, 0, swing);
+        dummy.scale.copy(one);
+        dummy.updateMatrix();
+        punchBags.setMatrixAt(kn, dummy.matrix);
+        punchBags.setColorAt(kn++, tint.set(PUNCH_BAG));
+      });
+    }
+    finish(punchBags, kn);
+    bagsDrawn = kn;
+    bagsSwinging = swung;
 
     // the bus, the skates, the rainbow
     const spawn = l.stations.find((s) => s.kind === "spawn") as S<"spawn"> | undefined;
@@ -908,6 +954,7 @@ export function createView(canvas: HTMLCanvasElement, skin: Skin) {
       eye: camera.position.toArray(), target: look.toArray(),
       stamp: { x: stamp.stamp.position.x, y: stamp.stamp.position.y, sheet: stamp.sheet.visible, mark: stamp.mark.visible },
       care: built?.care ?? 0,
+      gym: { pieces: built?.gym ?? 0, bags: bagsDrawn, swinging: bagsSwinging },
       nurse: nurseDrawn,
       tiers: built?.tiers ?? 0,
       training: built?.training ?? 0,

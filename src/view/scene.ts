@@ -179,6 +179,46 @@ export function carePieces(l: LevelDef, s: AnyStation, open: (id?: string) => bo
   return pieces;
 }
 
+/** the gym's kit colours: a dark rubber base and belt, a blue screen, and the mat under the barbell */
+export const GYM_COLOURS = { base: "#4b525b", belt: "#2f3540", screen: "#7fc8f8", mat: "#5a5f69" } as const;
+/** where a punching bag hangs from its seat, and the pivot its chain swings from, in world units */
+export const BAG_AT = { dx: 13, pivot: 30, drop: 9, r: 5.5, h: 18 } as const;
+/** the gym: at each seat what is done there. a treadmill running east, a rack and a mat for the barbell,
+ * a stand the bag hangs from (the bag itself swings, so the view draws it). kit not bought yet is grey;
+ * nothing is drawn while the room is still rubble */
+export function gymPieces(l: LevelDef, s: AnyStation, open: (id?: string) => boolean, buried: Set<string>, pal: Palette): Piece[] {
+  const pieces: Piece[] = [];
+  if (s.kind !== "facility" || !s.seats.length) return pieces;
+  const room = l.rooms.find((r) => inside(s.seats[0].at, r.rect));
+  if (room && buried.has(room.id)) return pieces;
+  const box = (x: number, z: number, w: number, d: number, h: number, colour: string, y = 0) =>
+    pieces.push({ shape: "box", x, y: y + h / 2, z, sx: w, sy: h, sz: d, ry: 0, colour });
+  for (const seat of s.seats) {
+    const ok = open(seat.locked), { x, y: z } = seat.at, tint = (c: string) => (ok ? c : pal.locked);
+    if (seat.look === "treadmill") {
+      box(x, z, 36, 16, 3, tint(GYM_COLOURS.base));
+      box(x - 2, z, 30, 12, 0.6, tint(GYM_COLOURS.belt), 3);
+      for (const side of [-1, 1]) {
+        box(x + 15, z + side * 6, 2, 2, 20, tint(pal.metal));
+        box(x + 6, z + side * 7, 18, 1.2, 1.2, tint(pal.metal), 14);
+      }
+      box(x + 15, z, 4, 14, 3, tint(GYM_COLOURS.screen), 19);
+    } else if (seat.look === "barbell") {
+      box(x, z, 28, 22, 0.5, tint(GYM_COLOURS.mat));
+      for (const side of [-1, 1]) {
+        box(x + side * 13, z - 10, 2.4, 2.4, 26, tint(pal.metal));
+        box(x + side * 13, z - 8.5, 2.4, 3, 1.6, tint(pal.metal), 22);
+      }
+    } else if (seat.look === "bag") {
+      box(x + 24, z, 10, 10, 1.5, tint(GYM_COLOURS.base));
+      box(x + 24, z, 3, 3, 40, tint(pal.metal));
+      box(x + BAG_AT.dx + 5.5, z, 13, 2.5, 2.5, tint(pal.metal), 38);
+      box(x + BAG_AT.dx, z, 0.8, 0.8, 38 - BAG_AT.pivot, tint(pal.metal), BAG_AT.pivot);
+    }
+  }
+  return pieces;
+}
+
 /** Furnish the purchased capability inside existing bed/prop footprints. No routes or sim seats move. */
 export function roomTierPieces(l: LevelDef, w: World, pal: Palette): Piece[] {
   const pieces: Piece[] = [];
@@ -405,13 +445,13 @@ export const stoneColour = (s: Stone, floor: Color, out: Color) => out.set(STONE
 
 export interface PadMesh { pad: PadDef; frame: Mesh; fill: Mesh; w: number; h: number }
 /** `rubble` is the ids of the rooms drawn full of rubble, `stones` how many stones that took */
-export interface Built { group: Group; pads: PadMesh[]; rubble: string[]; stones: number; care: number; tiers: number; training: number; wallFocus: Vector2; dispose(): void }
+export interface Built { group: Group; pads: PadMesh[]; rubble: string[]; stones: number; care: number; gym: number; tiers: number; training: number; wallFocus: Vector2; dispose(): void }
 
 type S<K extends AnyStation["kind"]> = Extract<AnyStation, { kind: K }>;
 
 export function buildScene(l: LevelDef, w: World, pal: Palette): Built {
   const pieces: Piece[] = [];
-  let care = 0;
+  let care = 0, gym = 0;
   const add = (shape: Shape, x: number, y: number, z: number, sx: number, sy: number, sz: number, colour: string, ry = 0) =>
     pieces.push({ shape, x, y, z, sx, sy, sz, ry, colour });
   /** a box standing on the floor at x,z (centre), w wide, d deep, h tall */
@@ -541,6 +581,10 @@ export function buildScene(l: LevelDef, w: World, pal: Palette): Built {
       const before = pieces.length;
       pieces.push(...carePieces(l, s, open, buried, pal));
       care += pieces.length - before;
+    } else if (s.kind === "facility" && s.look === "gym") {
+      const before = pieces.length;
+      pieces.push(...gymPieces(l, s, open, buried, pal));
+      gym += pieces.length - before;
     } else if (s.kind === "facility") {
       s.seats.forEach((seat) => {
         const ok = open(seat.locked);
@@ -645,6 +689,7 @@ export function buildScene(l: LevelDef, w: World, pal: Palette): Built {
     rubble: rubble.map((r) => r.id),
     stones: stones.length,
     care,
+    gym,
     tiers,
     training,
     wallFocus,

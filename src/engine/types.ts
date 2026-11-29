@@ -62,7 +62,11 @@ export type StationDef =
    * at a seat that belongs to one house that mess clogs the seat instead, and it gets dirtier until cleaned.
    * with a zone, residents are led there; without one, they walk to it themselves. `keeper` is where
    * the person who works there stands once its first seat is open: drawn only, nothing walks round them */
-  | { id: string; kind: "facility"; seats: Seat[]; need: string; use: number; mess: string; messChance: number; look: string; zone?: Rect; keeper?: Pt };
+  | {
+      id: string; kind: "facility"; seats: Seat[]; need: string; use: number; mess: string; messChance: number; look: string; zone?: Rect; keeper?: Pt;
+      /** a use pays this into the pile at `pileAt`, for the player to walk over, and takes `soothe` off the user's unrest */
+      pay?: number; pileAt?: Pt; soothe?: number;
+    };
   /** an actor standing at `at` sends a finished follower out through `exit`: it pays, and earns a star */
 export type ReleaseDef = { id: string; kind: "release"; at: Pt; r: number; exit: Pt[]; every: number; pay: number; pileAt: Pt; look: string; prop: Rect };
 /** where a collector brings the desks' coins: it stands at `at` to put them in, they stack at `pileAt`
@@ -85,6 +89,8 @@ export interface NeedDef {
   start: number;
   /** true: the agent waits at home with a bubble until someone leads it there */
   escort: boolean;
+  /** one it sees to itself still shows its bubble while it is wanted, at home and on the way */
+  shown?: boolean;
 }
 
 /** what turns up on the floor: two rides that make the player faster, and a fairy that flies off and cleans */

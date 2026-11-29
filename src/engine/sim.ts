@@ -508,13 +508,15 @@ export function step(w: World, levels: LevelDef[], stick: Stick) {
     w.took.floor += got;
     w.took.n++;
   }
-  for (const st of l.stations)
-    if ((st.kind === "checkin" || st.kind === "release" || st.kind === "safe") && (w.piles[st.id] ?? 0) > 0 && near(p, st.pileAt, PILE_R)) {
+  for (const st of l.stations) {
+    const at = pileAt(st);
+    if (at && (w.piles[st.id] ?? 0) > 0 && near(p, at, PILE_R)) {
       w.coins += w.piles[st.id];
       w.took.piles[st.id] = (w.took.piles[st.id] ?? 0) + w.piles[st.id];
       w.took.n++;
       w.piles[st.id] = 0;
     }
+  }
   // after the player, so a pile both reach in the same step is the player's
   collect(w, l);
   if (w.boost.here && near(p, w.boost, BOOST_R)) {
@@ -808,12 +810,14 @@ function buy(w: World, l: LevelDef, pad: PadDef) {
   // next level. this world, its money and everyone in it stay just as they are
 }
 
-/** a collector's pile: the fuller of the desks' piles, once it holds enough to be worth the walk */
+/** a collector's pile: the fullest of the piles stations pay into (never the safe's), once it holds
+ * enough to be worth the walk */
 function collectFrom(w: World, l: LevelDef) {
-  let best: S<"checkin"> | ReleaseDef | null = null;
-  for (const st of l.stations)
-    if ((st.kind === "checkin" || st.kind === "release") && (w.piles[st.id] ?? 0) >= COLLECT_MIN && (!best || w.piles[st.id] > w.piles[best.id]))
-      best = st;
+  let best: { id: string; pileAt: Pt } | null = null;
+  for (const st of l.stations) {
+    const at = st.kind === "safe" ? undefined : pileAt(st);
+    if (at && (w.piles[st.id] ?? 0) >= COLLECT_MIN && (!best || w.piles[st.id] > w.piles[best.id])) best = { id: st.id, pileAt: at };
+  }
   return best;
 }
 /** collectors at work: with empty hands, sweep up the pile they came for; with coins, put them in the safe */
@@ -1021,7 +1025,25 @@ function restless(w: World, l: LevelDef, a: Agent) {
   a.unrest = rise > 0 ? Math.min(1, a.unrest + rise * DT) : Math.max(0, a.unrest - U_CALM * DT);
 }
 
+/** a need there is somewhere to have met right now: an open seat at a station that meets it. one whose
+ * every seat is still shut (its room not bought yet) never runs down, so nobody wants what is not there */
+function needOpen(w: World, l: LevelDef, need: string) {
+  return l.stations.some((st) =>
+    (st.kind === "sink" ? isOpen(w, st.locked) : st.kind === "facility") && (st.kind === "sink" || st.kind === "facility") && st.need === need &&
+    st.seats.some((s) => isOpen(w, s.locked)));
+}
+/** where a need with nowhere to go yet rests: full or nearly, a little different for each, so they do not
+ * all want it the same moment it opens */
+export const needRest = (id: number) => 1 - 0.4 * ((id * 0.6180339887) % 1);
+/** where coins from a station stack for the player to walk over, if it pays into a pile */
+export function pileAt(st: AnyStation): Pt | undefined {
+  if (st.kind === "checkin" || st.kind === "release" || st.kind === "safe") return st.pileAt;
+  if (st.kind === "facility" && st.pay) return st.pileAt;
+  return undefined;
+}
+
 function residents(w: World, l: LevelDef) {
+  const open = new Set(l.needs.filter((n) => needOpen(w, l, n.id)).map((n) => n.id));
   for (const a of [...w.agents]) {
     if (a.kind !== "agent") continue;
     if (a.house) restless(w, l, a);
@@ -1051,7 +1073,7 @@ function residents(w: World, l: LevelDef) {
       a.served += DT * (h ? stationTier(w, h)?.servedRate ?? 1 : 1);
       a.rest += DT;
     } else if (a.state === "home") {
-      for (const n of l.needs) a.needs[n.id] = Math.max(0, a.needs[n.id] - DT / n.decay);
+      for (const n of l.needs) a.needs[n.id] = open.has(n.id) ? Math.max(0, (a.needs[n.id] ?? 1) - DT / n.decay) : needRest(a.id);
       const h = byId(l, a.house) as S<"house">;
       a.served += DT * (stationTier(w, h)?.servedRate ?? 1);
       a.rest += DT;
@@ -1116,6 +1138,9 @@ function residents(w: World, l: LevelDef) {
             w.messes.push({ id: w.nextId++, kind: st.mess, x: at.x, y: at.y, station: st.id, seat: a.seat, clean: 0 });
           }
         }
+        // a station that pays puts it on its pile, and one that soothes sends them home happier
+        if (st.kind === "facility" && st.pay && st.pileAt) w.piles[st.id] = (w.piles[st.id] ?? 0) + st.pay;
+        if (st.kind === "facility" && st.soothe) a.unrest = Math.max(0, a.unrest - st.soothe);
         goHome(w, l, a);
       }
     }
@@ -1294,6 +1319,12 @@ export function restore(raw: string | null, levels: LevelDef[]): World | null {
     back.fairy = fairyFrom(got.fairy, new Set(spots.map((s) => s.key)));
     clogOldMesses(back, spots);
     for (const a of back.agents) {
+      // a need the save has no number for (one added since) starts full: one with nowhere to go yet is
+      // held where it rests, and one that is open runs down from there
+      if (a.kind === "agent") {
+        if (!a.needs || typeof a.needs !== "object") a.needs = {};
+        for (const n of l.needs) if (!num(a.needs[n.id])) a.needs[n.id] = 1;
+      }
       const u = (a as Partial<Record<"unrest", unknown>>).unrest;
       a.unrest = typeof u === "number" && Number.isFinite(u) ? Math.min(1, Math.max(0, u)) : 0;
       // saves from before riots are well

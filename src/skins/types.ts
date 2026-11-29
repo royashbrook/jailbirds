@@ -34,7 +34,7 @@ export interface Palette {
 }
 
 /** what a character is doing, as the view works it out from the world */
-export type Action = "stand" | "walk" | "sit" | "eat" | "sleep" | "clean" | "fight" | "wash";
+export type Action = "stand" | "walk" | "sit" | "eat" | "sleep" | "clean" | "fight" | "wash" | "run" | "lift" | "punch";
 
 /** one character, ready to draw. it is reused from frame to frame: never keep it */
 export interface Pose {

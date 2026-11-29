@@ -36,6 +36,15 @@ const SHIELD = hex("#8fd0f2");
 const WHISTLE = hex("#ff5a5f");
 /** the nurse's little heart: red, and never a cross */
 export const HEART = hex("#e5383b");
+// the gym: a steel bar with blue weights on it, and red gloves at the bag
+const BAR = hex("#9aa3ad");
+const PLATE = hex("#4f63d8");
+const GLOVE = hex("#e5484d");
+/** how fast legs go round on a treadmill, and fists at the bag, in radians a second */
+const RUN_RATE = 11;
+const PUNCH_RATE = 8;
+/** an arm lifting a barbell: from the chest (about level) up over the head and back, every couple of seconds */
+export const liftPitch = (t: number) => -1.45 - 1.55 * (0.5 - 0.5 * Math.cos(t * 2.6));
 export const DRESS: Record<string, { body: number; hat: number; pants: number }> = {
   player: { body: hex("#3f6fd8"), hat: hex("#22325a"), pants: hex("#22325a") },
   escort: { body: hex("#6b778c"), hat: hex("#2f3a4d"), pants: hex("#2f3a4d") },
@@ -62,10 +71,13 @@ function pose(p: Pose, put: Put) {
   const pants = dress?.pants ?? (p.uniform ? ORANGE : JEANS);
   const a = (p.walk / STRIDE) * TAU;
   const walking = p.action === "walk";
-  const swing = walking ? Math.sin(a) : 0;
+  // on a treadmill the legs go round on the clock, not on distance walked: it goes nowhere
+  const running = p.action === "run";
+  const swing = walking ? Math.sin(a) : running ? Math.sin(p.t * RUN_RATE) : 0;
   // a squabble is a hop on the spot, cartoon style
-  const bob = walking ? Math.abs(Math.cos(a)) * 1.3 : p.action === "fight" ? Math.abs(Math.sin(p.t * 9)) * 3 : 0;
-  const breathe = p.action === "sleep" ? Math.sin(p.t * 1.3) * 0.03 : walking ? 0 : Math.sin(p.t * 2.2) * 0.02;
+  const bob = walking ? Math.abs(Math.cos(a)) * 1.3 : running ? Math.abs(Math.cos(p.t * RUN_RATE)) * 1.8
+    : p.action === "fight" ? Math.abs(Math.sin(p.t * 9)) * 3 : 0;
+  const breathe = p.action === "sleep" ? Math.sin(p.t * 1.3) * 0.03 : walking || running ? 0 : Math.sin(p.t * 2.2) * 0.02;
   const jitter = p.action === "fight" ? Math.sin(p.t * 38) * 1.2 : 0;
   const sitting = p.action === "sit" || p.action === "eat";
   // upright when walking (she asked why her head pushed forward); only a mop leans
@@ -74,7 +86,7 @@ function pose(p: Pose, put: Put) {
 
   // legs from the hips: swinging opposite, out in front when sitting
   for (const side of [-1, 1]) {
-    const pitch = sitting ? -1.45 : p.action === "sleep" ? 0 : -swing * 1.0 * side;
+    const pitch = sitting ? -1.45 : p.action === "sleep" ? 0 : -swing * (running ? 1.25 : 1.0) * side;
     put("limb", side * 2.5 * s + jitter, hip, 0, pitch, 0, 0, s, s, s, pants);
   }
   // the body, leaning into the walk, breathing when still
@@ -103,13 +115,24 @@ function pose(p: Pose, put: Put) {
     else if (p.action === "fight") pitch = -1.7 + Math.sin(p.t * 14 + (side > 0 ? Math.PI : 0)) * 1.1;
     else if (p.action === "wash") (pitch = -2.9), (roll = side * (0.5 + Math.sin(p.t * 9) * 0.3));
     else if (p.action === "sleep") pitch = 0;
-    else if (!walking) pitch = Math.sin(p.t * 1.6 + side) * 0.05;
+    // a barbell up over the head and back down to the chest, both arms together
+    else if (p.action === "lift") (pitch = liftPitch(p.t)), (roll = side * 0.32);
+    // jabs at the bag, one arm then the other, straight out in front
+    else if (p.action === "punch") pitch = -0.9 - 0.68 * Math.max(0, Math.sin(p.t * PUNCH_RATE + (side > 0 ? Math.PI : 0)));
+    else if (!walking && !running) pitch = Math.sin(p.t * 1.6 + side) * 0.05;
     const ax = side * (BODY_R + 1.2) * s + jitter, as = s * 0.85;
     put("limb", ax, shoulder, sz, pitch, yaw, roll, as, as, as, body);
-    // a hand at the end of the arm; a cuff on the wrist until intake
+    // a hand at the end of the arm (a red boxing glove at the bag); a cuff on the wrist until intake
     const hand = (along: number) => reach.set(0, -along * as, 0).applyEuler(turn.set(pitch, yaw, roll));
     hand(ARM + 0.4);
-    put("dot", ax + reach.x, shoulder + reach.y, sz + reach.z, 0, 0, 0, 2.1 * s, 2.1 * s, 2.1 * s, skin);
+    const glove = p.action === "punch";
+    put("dot", ax + reach.x, shoulder + reach.y, sz + reach.z, 0, 0, 0, (glove ? 2.9 : 2.1) * s, (glove ? 2.7 : 2.1) * s, (glove ? 3.1 : 2.1) * s, glove ? GLOVE : skin);
+    // the barbell across both hands: a bar, and a round weight on each end
+    if (p.action === "lift" && side > 0) {
+      const bx = jitter, by = shoulder + reach.y, bz = sz + reach.z, half = ax + reach.x + 4 * s;
+      put("hat", bx, by, bz, 0, 0, Math.PI / 2, 0.7 * s, half * 2, 0.7 * s, BAR);
+      for (const end of [-1, 1]) put("hat", bx + end * half, by, bz, 0, 0, Math.PI / 2, 3.6 * s, 1.8 * s, 3.6 * s, PLATE);
+    }
     // a riot guard holds a small round shield in its left hand, flat side out
     if (p.kind === "calmer" && side < 0)
       put("dot", ax + reach.x - 1.6 * s, shoulder + reach.y + 1 * s, sz + reach.z + 1.6 * s, 0, 0, 0, 3.6 * s, 4.2 * s, 0.9 * s, SHIELD);
@@ -162,7 +185,8 @@ export const model: Model = {
     // a unit ball, for hands, cuffs and badges
     dot: () => new SphereGeometry(1, 10, 8),
   } satisfies Record<Part, unknown>,
-  perCharacter: { body: 1, head: 1, limb: 4, hat: 3, dot: 7 },
+  // hats: up to three of a character's own, and a barbell's bar and two weights while lifting
+  perCharacter: { body: 1, head: 1, limb: 4, hat: 6, dot: 7 },
   pose,
   root: (p) => (p.action === "sleep" ? LYING : p.action === "sit" || p.action === "eat" ? SITTING : STANDING),
   carryAt: { forward: 9, up: 21, step: 2.6 },
@@ -174,7 +198,7 @@ const light: Palette = {
   hall: "#efe6d6",
   floors: {
     block: "#e4e0ee", cell: "#f0e3f5", canteen: "#ffe3c2", kitchen: "#dcedf4",
-    washroom: "#d2eef6", intake: "#f2e8cd", release: "#dcf1d6", care: "#d6eee3",
+    washroom: "#d2eef6", intake: "#f2e8cd", release: "#dcf1d6", care: "#d6eee3", gym: "#f6dcd0",
   },
   locked: "#b9b4ab",
   wall: "#9aa6cf",
@@ -207,7 +231,7 @@ const dark: Palette = {
   hall: "#3a3742",
   floors: {
     block: "#3d3a4a", cell: "#463f55", canteen: "#4d4136", kitchen: "#36434c",
-    washroom: "#324750", intake: "#47402f", release: "#33443a", care: "#30483f",
+    washroom: "#324750", intake: "#47402f", release: "#33443a", care: "#30483f", gym: "#4d3a36",
   },
   locked: "#25232b",
   wall: "#7d88b0",

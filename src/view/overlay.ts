@@ -5,7 +5,7 @@
 // warden stands still by, and the thumb stick. every element is made
 // once and reused; a frame only moves them and changes text that changed.
 import { followers, HOLD, isDone, noBed, padVisible, SETTLE, wants } from "../engine/sim.ts";
-import type { AnyStation, LevelDef, World } from "../engine/types.ts";
+import type { Agent, AnyStation, LevelDef, World } from "../engine/types.ts";
 import type { Skin } from "../skins/types.ts";
 import type { ScreenPoint } from "./view.ts";
 
@@ -37,6 +37,19 @@ interface Slot { el: HTMLElement; x: number; y: number; shown: boolean; key: str
 /** `born` is the frame time it was first drawn, or -1 while it waits for that frame */
 interface Pop { slot: Slot; kind: "coin" | "star"; n: number; born: number; live: boolean }
 interface Ring { slot: Slot; x: number; y: number; born: number; live: boolean }
+
+/** a need they see to themselves that still shows its bubble (a workout): the one they are on their way
+ * to have met, or at home one that is low. null for anything else */
+export function shownWant(l: LevelDef, a: Agent): string | null {
+  if (a.state === "go") {
+    const st = l.stations.find((s) => s.id === a.station);
+    const n = st?.kind === "facility" ? l.needs.find((x) => x.id === st.need) : undefined;
+    return n?.shown ? n.id : null;
+  }
+  if (a.state !== "home") return null;
+  for (const n of l.needs) if (n.shown && a.needs[n.id] < l.threshold) return n.id;
+  return null;
+}
 
 export function createOverlay(root: HTMLElement) {
   const make = (cls: string, html = ""): Slot => {
@@ -138,7 +151,7 @@ export function createOverlay(root: HTMLElement) {
       const asking = (a.state === "home" && a.rest >= SETTLE) || a.state === "follow" || a.state === "go";
       if (a.kind !== "agent" || !asking) continue;
       // sick comes first: they cannot go anywhere else until the nurse has seen them
-      const need = a.sick ? "sick" : isDone(l, a) ? "done" : wants(l, a, true);
+      const need = a.sick ? "sick" : isDone(l, a) ? "done" : wants(l, a, true) ?? shownWant(l, a);
       if (!need) continue;
       view.screen(a.x, view.height + 6, a.y, pt);
       if (!pt.on) continue;

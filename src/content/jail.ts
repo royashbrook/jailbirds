@@ -12,6 +12,11 @@ const cellMid = (i: number) => cellX(i) + 39;
 const CELL_Y = 28;
 const grow = (r: Rect, by: number): Rect => ({ x: r.x - by, y: r.y - by, w: r.w + by * 2, h: r.h + by * 2 });
 const cellLock = (i: number) => (i >= 2 ? `cell${i + 1}` : undefined);
+/** the gym's walls: in the yard east of the cells, a corridor's width clear of them and of the nurse */
+const GYM: Rect = { x: 780, y: 20, w: 160, h: 190 };
+/** what there is to do in the gym, row by row: a treadmill, a barbell and a punching bag in each. the
+ * front row comes with the room, the back one with more kit */
+const GYM_KIT = ["treadmill", "barbell", "bag"] as const;
 
 function jail(n: number, name: string, scale: number, next?: string): LevelDef {
   const cost = (c: number) => Math.round(c * scale);
@@ -37,6 +42,8 @@ function jail(n: number, name: string, scale: number, next?: string): LevelDef {
       id: "release", look: "release", rect: { x: 500, y: 680, w: 200, h: 120 },
       doors: [{ side: "w", at: 30, width: 60 }, { side: "s", at: 70, width: 60 }], label: "release",
     },
+    // the gym, up in the yard the cells open on: people walk over on their own to work out
+    { id: "gym", look: "gym", rect: GYM, doors: [{ side: "s", at: 20, width: 70 }], locked: "gym", label: "gym" },
     // a second, wider door on the north side, onto the yard the cells open on
     {
       id: "hospital", look: "care", rect: { x: 760, y: 310, w: 180, h: 210 }, doors: [{ side: "w", at: 70, width: 60 }, { side: "n", at: 50, width: 80 }],
@@ -89,6 +96,16 @@ function jail(n: number, name: string, scale: number, next?: string): LevelDef {
     // the commissary safe outside intake: the collector puts the desks' coins in, the player takes them out
     { id: "safe", kind: "safe", at: { x: 250, y: 785 }, r: 26, pileAt: { x: 220, y: 785 } },
     {
+      // nobody leads anyone here: wanting a workout, they walk over themselves, run, lift or punch a while,
+      // and go home happier. each workout pays into the pile by the door
+      id: "gym", kind: "facility", look: "gym", need: "workout", use: 4, mess: "puddle", messChance: 0, pay: 2, soothe: 0.25,
+      pileAt: { x: 915, y: 238 },
+      tiers: [{ pad: "gymfast", use: 3 }, { pad: "gymfast2", use: 2 }],
+      seats: [140, 65].flatMap((y, row) => GYM_KIT.map((look, k) => ({
+        at: { x: GYM.x + 30 + k * 48, y }, look, locked: row ? "gymkit" : "gym",
+      }))),
+    },
+    {
       id: "hospital", kind: "facility", look: "care", need: "care", use: 8, mess: "puddle", messChance: 0,
       zone: { x: 770, y: 375, w: 160, h: 70 }, keeper: { x: 850, y: 366 },
       seats: [
@@ -125,6 +142,11 @@ function jail(n: number, name: string, scale: number, next?: string): LevelDef {
     { id: "collector", cost: cost(100), at: { x: 420, y: 490 }, rank: 5, unlock: { helper: "collector" }, label: "hire a collector" },
     { id: "hospital", cost: cost(80), at: { x: 850, y: 560 }, rank: 3, after: "cell4", unlock: { room: "hospital" }, label: "nurse's office" },
     { id: "carebeds", cost: cost(100), at: { x: 850, y: 560 }, rank: 5, after: "hospital", unlock: {}, label: "more nurse beds" },
+    // the gym and what goes in it, on the yard's west side, clear of the way from the cells to the nurse
+    { id: "gym", cost: cost(70), at: { x: 740, y: 70 }, rank: 3, unlock: { room: "gym" }, label: "gym" },
+    { id: "gymkit", cost: cost(90), at: { x: 740, y: 70 }, rank: 4, after: "gym", unlock: {}, label: "more gym kit" },
+    { id: "gymfast", cost: cost(100), at: { x: 740, y: 135 }, rank: 5, after: "gym", unlock: {}, label: "workouts: 3s" },
+    { id: "gymfast2", cost: cost(180), at: { x: 740, y: 135 }, rank: 7, after: "gymfast", unlock: {}, label: "workouts: 2s" },
     // one riot guard: walks to a squabble or a riot and calms it, so the player need not
     { id: "riotguard", cost: cost(150), at: { x: 850, y: 625 }, rank: 5, after: "hospital", unlock: { helper: "calmer" }, label: "hire a riot guard" },
   ];
@@ -155,6 +177,9 @@ function jail(n: number, name: string, scale: number, next?: string): LevelDef {
       { id: "food", decay: 60, start: 0.5, escort: true },
       { id: "wash", decay: 90, start: 0.9, escort: true },
       { id: "toilet", decay: 50, start: 0.8, escort: false },
+      // they see to it themselves, with a bubble so she can watch them go. it never runs down before
+      // the gym is bought (the engine holds a need whose every seat is shut)
+      { id: "workout", decay: 120, start: 0.8, escort: false, shown: true },
     ],
     start: { x: 330, y: 540 }, helperHome: { x: 380, y: 540 }, threshold: 0.35, serve: 75,
     rankStars: [2, 3, 3, 5, 7, 10], rankReward: 10, speed: 95, line: 2, carry: 3, looks: 6,

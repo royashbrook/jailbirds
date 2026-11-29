@@ -15,10 +15,10 @@ import { cleared } from "../src/view/view.ts";
 const CELLS = [["cell3", "c2"], ["cell4", "c3"], ["cell5", "c4"], ["cell6", "c5"], ["cell7", "c6"], ["cell8", "c7"]];
 const ids = (rooms) => rooms.map((r) => r.id);
 
-test("the original six shut cells and the locked care annex are the only rubble, in both jails", () => {
+test("the original six shut cells, the locked care annex and the locked gym (#70) are the only rubble, in both jails", () => {
   for (const l of LEVELS) {
     const w = create(LEVELS, LEVELS.indexOf(l), 5);
-    assert.deepEqual(ids(rubbleRooms(l, w)), [...CELLS.map(([, room]) => room), "hospital"], l.id);
+    assert.deepEqual(ids(rubbleRooms(l, w)), [...CELLS.map(([, room]) => room), "gym", "hospital"], l.id);
     assert.deepEqual(ids(rubbleRooms(l, w).filter((r) => r.look === "cell")), CELLS.map(([, room]) => room));
     // each one is the room its pad opens, at the price and rank it always had
     for (const [pad, room] of CELLS) {
@@ -32,7 +32,7 @@ test("the original six shut cells and the locked care annex are the only rubble,
     // bought one by one, each leaves the rubble as it is bought, and only that one
     for (let i = 0; i < CELLS.length; i++) {
       w.bought.push(CELLS[i][0]);
-      assert.deepEqual(ids(rubbleRooms(l, w)), [...CELLS.slice(i + 1).map(([, room]) => room), "hospital"]);
+      assert.deepEqual(ids(rubbleRooms(l, w)), [...CELLS.slice(i + 1).map(([, room]) => room), "gym", "hospital"]);
     }
     // every other pad bought too changes nothing more
     w.bought.push(...l.pads.map((p) => p.id).filter((id) => !w.bought.includes(id)));
@@ -127,6 +127,6 @@ test("a cell bought stays open after the jail is saved and opened again, and bed
   // and again, with all six: no cell goes back to rubble, sixteen beds
   again.world.bought.push("cell4", "cell5", "cell6", "cell7", "cell8");
   const third = readMap(JSON.stringify(record(again)), LEVELS);
-  assert.deepEqual(ids(rubbleRooms(l, third.world)), ["hospital"]);
+  assert.deepEqual(ids(rubbleRooms(l, third.world)), ["gym", "hospital"]);
   assert.equal(capacity(third.world, l), 16);
 });
