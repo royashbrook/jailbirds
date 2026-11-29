@@ -199,18 +199,24 @@ instead of going. time served goes on while walking there and working out.
 each workout pays2 into a pile by the door (915,238) that the player or the
 collector picks up, and takes0.25 off the resident's unrest. no mess.
 
+the gym is laid over yard that was open floor. an old save made standing there
+would open inside a room that is shut, so restore moves anyone saved inside a
+shut room, or in a wall, somewhere open: the player to the start, staff to
+their home spot, a resident back to its own bed. all they carry is kept.
+
 ### the nurse's round
 
 the nurse is a world field (`nurse`: where, who, seconds in), not an agent. she
 walks (80 units/s, inside her office, no route) to the bedside of whoever has
-waited longest, lowest id first, treats for1.2s, and goes back to her spot.
+lain in their bed longest (the lower id on a tie), treats for1.2s, and goes back to her spot.
 the treatment is by what they have: a shot for a cold, medicine for a tummy
 ache, a bandage for a toe, an ice pack for a bump. the patient says so (a
 word over the bed), then sits up with a twinkle. recovery still comes off at
 2.5 a second in the bed, but the last1 of it waits for her, so nobody walks out
 untreated. one patient is seen within about3s, long before that floor; four
 at once are seen in turn. no health bar, nothing scary. old saves get her at
-her spot; a reload keeps who was treated and starts any treatment over.
+her spot, and so does a saved position outside her office; a reload keeps who
+was treated and starts any treatment over.
 
 ### the guards' ring
 

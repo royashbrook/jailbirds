@@ -111,6 +111,21 @@ test("four beds full: she sees each in turn, lowest first, each once, and all fo
   }
 });
 
+test("she sees whoever has lain there longest first, not the lowest id", () => {
+  // a higher id already in bed, then a lower id lies down a moment later: the one waiting goes first
+  const { w, out: [low, high] } = ward({ kinds: ["cold", "toe"] });
+  const bed = { seat: low.seat, x: low.x, y: low.y };
+  Object.assign(low, { state: "home", station: "", seat: -1 });
+  for (let i = 0; i < 0.5 / DT; i++) step(w, LEVELS, STILL);
+  assert.equal(high.treat, undefined, "not seen yet");
+  // she is back at her spot, free, the moment the lower id lies down
+  w.nurse = { x: care.keeper.x, y: care.keeper.y, patient: -1, t: 0 };
+  Object.assign(low, { state: "use", station: "hospital", ...bed, t: 0, path: [] });
+  step(w, LEVELS, STILL);
+  assert.equal(w.nurse.patient, high.id, "the one who has waited longer");
+  assert.ok(low.id < high.id);
+});
+
 test("lying down until she has seen them, sat up in bed after, on the sheet, until they walk out", () => {
   const { w, l, out: [a] } = ward();
   assert.equal(actionOf(w, l, a), "sleep");
@@ -157,8 +172,11 @@ test("a save keeps who has been treated and where the nurse is; an old save has 
   assert.equal(c.treat, undefined);
   until(old, () => c.treat !== undefined, 6, "seen again after the reload");
   until(old, () => c.state !== "use", 20, "and home");
-  // junk where the nurse is: back at her spot
+  // junk where the nurse is, or anywhere outside her office: back at her spot. inside it, she stays
   assert.deepEqual(restore(JSON.stringify({ ...raw, nurse: { x: "x", y: 9e9 } }), LEVELS).nurse.x, keeper.x);
+  for (const at of [{ x: 100, y: 100 }, { x: 700, y: 410 }, { x: 850, y: 300 }])
+    assert.deepEqual(restore(JSON.stringify({ ...raw, nurse: { ...at, patient: -1, t: 0 } }), LEVELS).nurse, { x: keeper.x, y: keeper.y, patient: -1, t: 0 }, JSON.stringify(at));
+  assert.deepEqual(restore(JSON.stringify({ ...raw, nurse: { x: 820, y: 420, patient: -1, t: 0 } }), LEVELS).nurse, { x: 820, y: 420, patient: -1, t: 0 });
   // treated only means anything in a care bed
   const odd = JSON.parse(JSON.stringify(w));
   Object.assign(odd.agents.find((x) => x.id === a.id), { state: "home", station: "", seat: -1, treat: 3 });

@@ -255,9 +255,9 @@ export function bedside(l: LevelDef, a: Agent): Pt | null {
 }
 /** what the nurse treats someone with: what the content gives for their trouble, or a bump's ice pack */
 export const cureOf = (l: LevelDef, a: Agent) => (a.sick && l.sick.cures?.[a.sick]) || "ice";
-/** the nurse's round: to the bed of whoever has waited there longest (the lowest id first), a moment
- * treating them, then the next, and back to her spot when nobody is waiting. she walks no route: the
- * office is open floor and she never leaves it */
+/** the nurse's round: to the bed of whoever has lain there longest (`t`, seconds in the care bed; the lower
+ * id on a tie), a moment treating them, then the next, and back to her spot when nobody is waiting. she
+ * walks no route: the office is open floor and she never leaves it */
 function nursing(w: World, l: LevelDef) {
   const care = nurseRoom(w, l);
   if (!care?.keeper) return;
@@ -266,7 +266,7 @@ function nursing(w: World, l: LevelDef) {
   if (!p) {
     n.patient = -1;
     n.t = 0;
-    p = w.agents.filter((a) => untreated(l, a)).reduce<Agent | undefined>((m, a) => (!m || a.id < m.id ? a : m), undefined);
+    p = w.agents.filter((a) => untreated(l, a)).reduce<Agent | undefined>((m, a) => (!m || a.t > m.t || (a.t === m.t && a.id < m.id) ? a : m), undefined);
     if (p) n.patient = p.id;
   }
   const to = (p && bedside(l, p)) || care.keeper;
@@ -1178,6 +1178,8 @@ function residents(w: World, l: LevelDef) {
         const floor = a.treat === undefined && nurseRoom(w, l) ? Math.min(a.hurt, TREAT_LEFT) : 0;
         a.hurt = Math.max(floor, a.hurt - CARE_RATE * DT);
         if (a.treat !== undefined) a.treat += DT;
+        // how long they have lain here, so the nurse sees whoever has waited longest first
+        a.t += DT;
         a.served += DT;
         if (a.hurt <= 0) {
           delete a.sick;

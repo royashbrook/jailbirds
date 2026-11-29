@@ -91,6 +91,8 @@ export function createOverlay(root: HTMLElement) {
   const tally = { coins: 0, stars: 0, rings: 0 };
   /** the frames a guard's ring was drawn, and the fullest one seen: for tests */
   const staff = { holds: 0, fill: 0 };
+  /** whose heads have a ring this frame */
+  const ringed: number[] = [];
   let clock = 0;
   const pt: ScreenPoint = { x: 0, y: 0, on: false };
   const edge: ScreenPoint = { x: 0, y: 0, on: false };
@@ -321,9 +323,12 @@ export function createOverlay(root: HTMLElement) {
     // does, and is gone the moment it ends. it reads the sim and never times anything, so a pause holds
     // it still. the player's first, then each guard's with its own
     let h = 0;
+    // one ring over a head: when the player and a guard hold the same one, the player's is the one drawn
+    ringed.length = 0;
     const holdRing = (g: { id: number; t: number } | null | undefined, by: string) => {
       const held = g ? w.agents.find((a) => a.id === g.id) : undefined;
-      if (!g || !held || h >= holds.length) return;
+      if (!g || !held || h >= holds.length || ringed.includes(g.id)) return;
+      ringed.push(g.id);
       view.screen(held.x, view.height + 6, held.y, pt);
       if (!pt.on) return;
       const s = holds[h++];

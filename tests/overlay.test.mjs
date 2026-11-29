@@ -252,6 +252,21 @@ test("a guard's hold gets the same ring over the one it holds, filling with its 
   assert.deepEqual(p.up("hold").map((el) => el.dataset.by), ["player"]);
 });
 
+test("the player and a guard holding the same one: one ring over that head, the player's", () => {
+  const p = page();
+  const b = { ...structuredClone(p.world.agents[0]), id: 7, kind: "agent", state: "ready", x: 200, y: 300 };
+  const guard = { ...structuredClone(p.world.agents[0]), id: 9, kind: "escort", state: "idle", x: 210, y: 320 };
+  p.world.agents.push(b, guard);
+  p.world.grab = { id: 7, t: HOLD / 2 };
+  guard.grab = { id: 7, t: HOLD / 4 };
+  p.draw(1000);
+  assert.deepEqual(p.up("hold").map((el) => [el.dataset.by, el.dataset.fill]), [["player", "50"]]);
+  // the player lets go: the guard's ring is the one there
+  p.world.grab = null;
+  p.draw(1016);
+  assert.deepEqual(p.up("hold").map((el) => [el.dataset.by, el.dataset.fill]), [["escort", "25"]]);
+});
+
 test("a squabble's burst says a new comic shout every so often, from the skin's list", async () => {
   const { SHOUT_MS } = await import("../src/view/overlay.ts");
   const { pegs } = await import("../src/skins/pegs.ts");

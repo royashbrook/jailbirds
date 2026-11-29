@@ -221,7 +221,7 @@ export const MAP: Place[] = [
  * she treats them with: gentle and silly, never scary */
 export const WORDS = {
   full: "max!", noBed: "no beds!",
-  cure: { shot: "ouch!", medicine: "yum, cherry!", bandage: "all wrapped!", ice: "ahh, cool!" } as Record<string, string>,
+  cure: { shot: "so brave!", medicine: "yum, cherry!", bandage: "all wrapped!", ice: "ahh, cool!" } as Record<string, string>,
 };
 /** what pops up when a floor surprise is picked up */
 export const PICKED = { skates: "skates! zoom!", unicorn: "unicorn ride!", fairy: "here comes the fairy!" } as const;

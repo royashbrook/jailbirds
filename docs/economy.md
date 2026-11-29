@@ -110,7 +110,7 @@ working active-player policy before claiming its economic benefit.
 the same script and policy as above, run on main (e51d807's engine and
 content) and on this change, both from one checkout so the record's HEAD
 field is the same for both: compare the engine, not that field. the gym is
-one of the pads every maxed profile buys. its income is a workout's2 into
+one of the pads every maxed profile buys. its income is 2 per workout, into
 the gym's pile; the script counts it under home floor, the remainder.
 
 | jail / seed | total new money, main start / safe | with the gym start / safe | releases, main | with the gym |
@@ -120,12 +120,12 @@ the gym's pile; the script counts it under home floor, the remainder.
 | desert rock /37 |1590 /1626 |1702 /1718 |61 /63 |62 /63 |
 | desert rock /71 |1414 /1590 |1700 /1508 |58 /61 |62 /58 |
 
-home floor goes from64 to164..174: about a hundred coins of workouts in ten
+home floor goes from 64 to 164..174: about a hundred coins of workouts in ten
 minutes. most of the swing in the totals is the rank threshold: one rank
-more or less in the window is140 coins either way. fresh runs are unchanged
-in money; the intake east door takes about1.2s off the first two releases.
+more or less in the window is 140 coins either way. fresh runs are unchanged
+in money; the intake east door takes about 1.2s off the first two releases.
 
-the first gym attempt cost about5% (releases57 against62): residents who had
+the first gym attempt cost about 5% (releases 57 against 62): residents who had
 served their time walked off to the gym while a guard came to let them out,
 and time served stopped while they were away. a done resident now waits at
 home, and time served goes on on the way there and through the workout (not
