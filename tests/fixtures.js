@@ -47,8 +47,8 @@ export const test = base.extend({
     await context.addInitScript(quiet);
     await use(context);
   },
-  // and contexts a test makes itself: quiet too, and as slow as the rest of the run, so a page a test
-  // opens on its own is held to the same frames as the default one
+  // and every context made through the browser, a test's own and the default one alike (playwright makes
+  // the default context this way too): quiet, and slowed here, once, so every page gets the same frames
   browser: [
     async ({ browser }, use) => {
       const newContext = browser.newContext.bind(browser);
@@ -63,7 +63,6 @@ export const test = base.extend({
     { scope: "worker" },
   ],
   page: async ({ page, browserName }, use) => {
-    if (SLOW > 0) await page.addInitScript(slowFrames, SLOW);
     const rate = Number(process.env.THROTTLE || 0);
     if (rate > 1 && browserName === "chromium") {
       const cdp = await page.context().newCDPSession(page);
