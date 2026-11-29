@@ -7,10 +7,11 @@ import { walls } from "../src/engine/geom.ts";
 import { LEVELS } from "../src/content/jail.ts";
 import { clearance, sway } from "../src/view/view.ts";
 
-// the player's pickup is a hold: stand still by someone for HOLD seconds and they join. one at a
-// time, the same one throughout, and anything that breaks it starts it over. helpers still pick up
-// at once. the player's drop-off is instant, at a cell and at the release desk; helpers keep
-// their own pace. and the player's followers each catch up at their own speed, above the leader's
+// the pickup is a hold: stand still by someone for HOLD seconds and they join. one at a time, the same
+// one throughout, and anything that breaks it starts it over. a guard holds the same way, with its own
+// hold (#70: hired staff used to take people at once). the player's drop-off is instant, at a cell and at
+// the release desk; helpers keep their own pace. and the player's followers each catch up at their own
+// speed, above the leader's
 const L = LEVELS[0];
 const station = (id) => L.stations.find((s) => s.id === id);
 const desk = station("desk"), stamp = station("stamp");
@@ -185,20 +186,25 @@ test("a full line holds nobody and takes nobody; a line that fills mid-hold ends
   assert.equal(line(v).length, 1);
 });
 
-test("a guard who reaches the one held takes them and ends the hold; a hold that completes first wins", () => {
-  // the guard gets there mid-hold: the guard has them, the hold is gone, nobody joins the player
+test("a guard holds as the player does: the hold that completes first wins, and the other ends that same step", () => {
+  // the guard got there first and its hold fills first: the guard has them, the player's hold on them is
+  // gone the same step, and nobody joins the player off it. (before #70 a guard took them the step it
+  // arrived; now it waits out its own hold, the same HOLD)
   const a = checkedIn();
-  go(a.w, desk.out[0]);
+  const guard = hire(a.w, "escort", desk.out[0]);
   still(a.w, 20);
-  const held = a.w.agents.find((b) => b.id === a.w.grab.id);
-  const guard = hire(a.w, "escort", held);
+  const held = a.w.agents.find((b) => b.id === guard.grab.id);
+  Object.assign(player(a.w), desk.out[0]);
+  still(a.w, STEPS - 21);
+  assert.equal(a.w.grab.id, held.id, "the player holds the same one");
+  assert.equal(held.state, "ready", "nobody has them yet");
   step(a.w, LEVELS, STILL);
   assert.equal(held.leader, guard.id);
   assert.equal(a.w.grab, null, "ended the same step");
   assert.equal(line(a.w).length, 0);
-  // the guard took everyone it could reach, so there is nobody to hold now
+  // from here the two hold whoever is left, and nobody is ever in two lines
   still(a.w, STEPS * 2);
-  assert.equal(line(a.w).length, 0);
+  for (const b of inmates(a.w)) assert.ok(!(line(a.w).includes(b) && followers(a.w, guard).includes(b)), "never in two lines");
 
   // the guard gets there the very step the hold fills: the player acts first and has them, once
   const b = checkedIn();
@@ -210,6 +216,37 @@ test("a guard who reaches the one held takes them and ends the hold; a hold that
   assert.equal(mine.leader, player(b.w).id);
   assert.ok(!followers(b.w, late).includes(mine), "never in two lines");
   assert.equal(inmates(b.w).filter((x) => x.id === mine.id).length, 1);
+});
+
+test("a guard stands still by someone for the same HOLD before they join it, one at a time, and a reload starts it over", () => {
+  // a hungry one waiting at the first cell's door, and a guard there to take them
+  const w = create(LEVELS, 0, 7);
+  w.ride.t = 9999;
+  w.fightIn = 1e9;
+  const c0 = station("c0"), bed = c0.seats[0].at;
+  player(w).x = HALL.x;
+  const guard = hire(w, "escort", c0.at);
+  const hungry = follower(w, guard, 0, { state: "home", leader: -1, house: "c0", slot: 0, x: bed.x, y: bed.y, rest: SETTLE + 1 });
+  hungry.needs.food = 0.1;
+  for (let i = 1; i < STEPS; i++) {
+    step(w, LEVELS, STILL);
+    assert.equal(hungry.state, "home", `not yet after ${i} steps`);
+    assert.equal(guard.grab?.id, hungry.id, "the guard holds them");
+    assert.ok(close(guard.grab.t, i * DT));
+    assert.equal(guard.moving, false, "standing still for it");
+  }
+  // a reload halfway: the hold starts over, for the guard as for the player
+  const back = restore(JSON.stringify(w), LEVELS);
+  assert.equal(back.agents.find((a) => a.id === guard.id).grab, undefined);
+  step(w, LEVELS, STILL);
+  assert.equal(hungry.state, "follow", "full: they join");
+  assert.equal(hungry.leader, guard.id);
+  assert.equal(guard.grab, null);
+  const again = back.agents.find((a) => a.id === hungry.id);
+  still(back, STEPS - 1);
+  assert.equal(again.state, "home", "the steps before the reload count for nothing");
+  still(back, 1);
+  assert.equal(again.state, "follow");
 });
 
 test("a resident at a far bed behind a door the player cannot use is held from the doorway", () => {

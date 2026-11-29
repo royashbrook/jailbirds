@@ -221,6 +221,8 @@ export interface Agent {
   path: Pt[];
   /** for a leader: where it has been, newest first, so followers walk the same way through doors */
   trail: Pt[];
+  /** a guard standing still by someone to lead them, the same hold as the player's own. never kept over a reload */
+  grab?: Grab | null;
 }
 export interface Mess { id: number; kind: string; x: number; y: number; station: string; seat: number; clean: number }
 export interface Coin { x: number; y: number; house: string }

@@ -226,6 +226,32 @@ test("the hold: a ring over the one held fills with the sim's own hold, stays pu
   assert.deepEqual(p.up("hold"), []);
 });
 
+test("a guard's hold gets the same ring over the one it holds, filling with its own hold, beside the player's", () => {
+  const p = page();
+  const agent = (id, x) => ({ ...structuredClone(p.world.agents[0]), id, kind: "agent", state: "ready", x, y: 300 });
+  const guard = { ...structuredClone(p.world.agents[0]), id: 9, kind: "escort", state: "idle", x: 300, y: 320 };
+  p.world.agents.push(agent(7, 200), agent(8, 260), guard);
+  p.world.grab = { id: 7, t: HOLD / 2 };
+  guard.grab = { id: 8, t: HOLD / 4 };
+  p.draw(1000);
+  const rings = p.up("hold");
+  assert.equal(rings.length, 2, "the player's ring and the guard's");
+  const of = (by) => rings.find((el) => el.dataset.by === by);
+  assert.equal(of("player").style.transform, at(200, 300 - HEAD - 6));
+  assert.equal(of("player").dataset.fill, "50");
+  assert.equal(of("escort").style.transform, at(260, 300 - HEAD - 6), "over the head of the one the guard holds");
+  assert.equal(of("escort").dataset.fill, "25");
+  assert.equal(of("escort").getAttribute("aria-hidden"), "true");
+  assert.deepEqual(p.overlay.staffHolds(), { holds: 1, fill: 25 });
+  guard.grab.t = HOLD;
+  p.draw(1016);
+  assert.equal(of("escort").dataset.fill, "100");
+  // the guard's hold over: only the player's is left
+  guard.grab = null;
+  p.draw(1032);
+  assert.deepEqual(p.up("hold").map((el) => el.dataset.by), ["player"]);
+});
+
 test("a squabble's burst says a new comic shout every so often, from the skin's list", async () => {
   const { SHOUT_MS } = await import("../src/view/overlay.ts");
   const { pegs } = await import("../src/skins/pegs.ts");

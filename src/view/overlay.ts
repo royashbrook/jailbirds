@@ -56,9 +56,12 @@ export function createOverlay(root: HTMLElement) {
   const burst = make("burst", "<b></b>");
   const arrow = make("alert-arrow", "<i></i><b>!</b>");
   const stick = make("stick", "<i></i>");
-  // the hold: the sim says who and how far along, this only draws it
-  const hold = make("hold");
-  hold.el.setAttribute("aria-hidden", "true");
+  // the holds, the player's and each guard's: the sim says who and how far along, this only draws them
+  const holds = Array.from({ length: 8 }, () => {
+    const s = make("hold");
+    s.el.setAttribute("aria-hidden", "true");
+    return s;
+  });
   // a "+3" is for the eyes: the coin count up top is what gets read out
   const decor = (s: Slot) => {
     s.el.setAttribute("aria-hidden", "true");
@@ -67,6 +70,8 @@ export function createOverlay(root: HTMLElement) {
   const pops = Array.from({ length: 8 }, (): Pop => ({ slot: decor(make("pop", "<b></b>")), kind: "coin", n: 0, born: 0, live: false }));
   const rings = Array.from({ length: 4 }, (): Ring => ({ slot: decor(make("ring")), x: 0, y: 0, born: 0, live: false }));
   const tally = { coins: 0, stars: 0, rings: 0 };
+  /** the frames a guard's ring was drawn, and the fullest one seen: for tests */
+  const staff = { holds: 0, fill: 0 };
   let clock = 0;
   const pt: ScreenPoint = { x: 0, y: 0, on: false };
   const edge: ScreenPoint = { x: 0, y: 0, on: false };
@@ -290,11 +295,16 @@ export function createOverlay(root: HTMLElement) {
       show(r.slot, r.live && pt.on);
     }
 
-    // standing still by someone: a ring over their head fills as the sim's hold does, and is gone
-    // the moment it ends. it reads the sim and never times anything, so a pause holds it still
-    const g = w.grab, held = g ? w.agents.find((a) => a.id === g.id) : undefined;
-    if (g && held) {
+    // standing still by someone, the player or a guard: a ring over their head fills as the sim's hold
+    // does, and is gone the moment it ends. it reads the sim and never times anything, so a pause holds
+    // it still. the player's first, then each guard's with its own
+    let h = 0;
+    const ring = (g: { id: number; t: number } | null | undefined, by: string) => {
+      const held = g ? w.agents.find((a) => a.id === g.id) : undefined;
+      if (!g || !held || h >= holds.length) return;
       view.screen(held.x, view.height + 6, held.y, pt);
+      if (!pt.on) return;
+      const s = holds[h++];
       const fill = String(Math.round(Math.min(1, g.t / HOLD) * 100));
       // a resident at home has a need bubble there already: the ring sits above it, or
       // beside it when above would run off the top of the screen
@@ -302,16 +312,24 @@ export function createOverlay(root: HTMLElement) {
       const up = home && pt.y >= HOLD_UP_MIN, side = home && !up;
       // beside goes to the right of the bubble, or to its left near the right edge
       const left = side && pt.x + HOLD_SIDE_REACH > cssW;
-      move(hold, pt.x, Math.max(pt.y, TOP));
-      label(hold, `${fill}:${up}:${side}:${left}`, () => {
-        hold.el.style.setProperty("--fill", `${fill}%`);
-        hold.el.dataset.fill = fill;
-        hold.el.classList.toggle("up", up);
-        hold.el.classList.toggle("side", side);
-        hold.el.classList.toggle("left", left);
+      move(s, pt.x, Math.max(pt.y, TOP));
+      label(s, `${by}:${fill}:${up}:${side}:${left}`, () => {
+        s.el.style.setProperty("--fill", `${fill}%`);
+        s.el.dataset.fill = fill;
+        s.el.dataset.by = by;
+        s.el.classList.toggle("up", up);
+        s.el.classList.toggle("side", side);
+        s.el.classList.toggle("left", left);
       });
-    }
-    show(hold, !!(g && held) && pt.on);
+      show(s, true);
+      if (by !== "player") {
+        staff.holds++;
+        staff.fill = Math.max(staff.fill, Number(fill));
+      }
+    };
+    ring(w.grab, "player");
+    for (const a of w.agents) if (a.kind !== "player" && a.grab) ring(a.grab, a.kind);
+    for (; h < holds.length; h++) show(holds[h], false);
 
     // trouble: a burst over the squabble, an arrow pointing to it from the edge
     const al = w.alert;
@@ -359,5 +377,5 @@ export function createOverlay(root: HTMLElement) {
     for (const r of rings) r.live = false;
   }
 
-  return { update, gain, ring, reset, shown: () => ({ ...tally }) };
+  return { update, gain, ring, reset, shown: () => ({ ...tally }), staffHolds: () => ({ ...staff }) };
 }

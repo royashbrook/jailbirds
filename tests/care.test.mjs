@@ -226,6 +226,13 @@ test("a full care room: the next one rests at home, nobody is led off to stand i
   oneEach(w);
 });
 
+/** the steps a guard's pickup hold takes, counted the way the sim adds them up (#70: guards hold too) */
+const HOLD_STEPS = (() => {
+  let t = 0, n = 0;
+  while (t < HOLD - 1e-9) (t += DT), n++;
+  return n;
+})();
+
 test("two guards at two doors in the same step, one seat left: only one is led off", () => {
   const w = careJail({ hurt: [BUMP, 0, BUMP] });
   const care = station(w, "hospital");
@@ -235,7 +242,8 @@ test("two guards at two doors in the same step, one seat left: only one is led o
   Object.assign(taken, { hurt: BUMP, state: "use", station: "hospital", seat: 0, x: care.seats[0].at.x, y: care.seats[0].at.y });
   guard(w, station(w, "c0").at);
   guard(w, station(w, "c1").at);
-  steps(w, 1);
+  // both holds fill on the same step
+  steps(w, HOLD_STEPS);
   oneEach(w);
   const led = [x, y].filter((r) => r.state === "follow");
   assert.equal(led.length, 1, "one of them");
@@ -253,7 +261,7 @@ test("one guard at a door with two bumped behind it and one seat: it takes one, 
     const third = residents(w)[2];
     Object.assign(third, { state: "use", station: "hospital", seat: 1, x: care.seats[1].at.x, y: care.seats[1].at.y });
     guard(w, station(w, "c0").at);
-    steps(w, 1);
+    steps(w, HOLD_STEPS);
     oneEach(w);
     const [a, b] = residents(w);
     assert.deepEqual([a.state, b.state].sort(), ["follow", "home"], `done ${done}`);
@@ -298,11 +306,12 @@ test("the player and a guard race for the last seat: whoever takes it first has 
       wait(w, 1);
       assert.equal(y.state, "home", "the guard finds no seat");
     } else {
-      // the player starts the hold, the guard takes the other at once and the seat with it
+      // the guard starts its hold first, the player's starts after, and the guard's fills first: it takes
+      // the other and the seat with it. (before #70 a guard took them at once; now both hold the same HOLD)
+      guard(w, station(w, "c1").at);
+      steps(w, 5);
       const door = station(w, "c0").at;
       Object.assign(player(w), { x: door.x, y: door.y });
-      steps(w, 5);
-      guard(w, station(w, "c1").at);
       wait(w, 1);
       assert.equal(y.state, "follow");
       assert.equal(x.state, "home", "the player's hold comes to nothing");

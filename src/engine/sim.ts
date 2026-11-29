@@ -10,7 +10,7 @@
 import { roll } from "./rng.ts";
 import { collide, dist, inside, nav, near, route as navRoute, walls, WALL, type Nav } from "./geom.ts";
 import type {
-  Agent, AgentKind, Alert, AnyStation, BoostKind, Claim, Dirt, Fairy, Job, LevelDef, Mess, Mood, MountKind, PadDef, Pt, Rect, ReleaseDef, Stick, Took, World,
+  Agent, AgentKind, Alert, AnyStation, BoostKind, Claim, Dirt, Fairy, Grab, Job, LevelDef, Mess, Mood, MountKind, PadDef, Pt, Rect, ReleaseDef, Stick, Took, World,
 } from "./types.ts";
 
 export const DT = 1 / 60;
@@ -21,8 +21,7 @@ export const FOLLOW_GAP = 18;
 export const HELPER_LINE = 2;
 export const HELPER_CARRY = 4;
 export const CLEAN_TIME = 0.4;
-/** how long the player stands still by someone before they join the line, in seconds.
- * helpers still pick people up the moment they get there */
+/** how long the player, or a guard, stands still by someone before they join the line, in seconds */
 export const HOLD = 0.6;
 /** how much faster than their leader the player's followers catch up: each a little
  * different, by id and a slow swing over time, never down to the leader's own speed */
@@ -492,10 +491,11 @@ export function step(w: World, levels: LevelDef[], stick: Stick) {
   // a hold needs the stick let go and the player not moving at all
   const still = len <= 0.05 && !p.moving;
   for (const a of w.agents.filter(isActor)) act(w, l, a, live, still);
-  // a helper who took the one being held this same step ends the hold now, not a step late
-  if (w.grab) {
-    const b = w.agents.find((x) => x.id === w.grab!.id);
-    if (!b || b.state === "follow") w.grab = null;
+  // someone else who took the one being held this same step ends the hold now, not a step late
+  for (const by of [w, ...w.agents.filter((a) => a.kind === "escort")]) {
+    if (!by.grab) continue;
+    const b = w.agents.find((x) => x.id === by.grab!.id);
+    if (!b || b.state === "follow") by.grab = null;
   }
 
   // only the player picks up coins, piles and boosts and pays pads (a calmer helps settle incidents, below).
@@ -639,16 +639,12 @@ function act(w: World, l: LevelDef, a: Agent, live: Set<string>, still: boolean)
     line.push(b);
   };
 
-  // pick up whoever checked in, or residents waiting at their door to be led somewhere.
-  // a helper takes them all at once; the player stands still by them one at a time
+  // pick up whoever checked in, or residents waiting at their door to be led somewhere: the player and a
+  // guard alike stand still by them one at a time, the same hold, each its own
   if (leads) {
-    const can: Agent[] = [];
-    for (const b of w.agents) if (b.state === "ready" && near(b, a, PICKUP_RADIUS)) can.push(b);
-    for (const h of all(l, "house"))
-      if (isOpen(w, h.locked) && near(a, h.at, h.r))
-        for (const b of w.agents) if (b.house === h.id && waiting(w, l, b)) can.push(b);
+    const can = pickable(w, l, a);
     if (a.kind === "player") hold(w, can, still && line.length < cap, join);
-    else for (const b of can) join(b);
+    else hold(a, can, !a.moving && line.length < cap, join);
   }
 
   for (const st of l.stations) {
@@ -749,23 +745,35 @@ function act(w: World, l: LevelDef, a: Agent, live: Set<string>, still: boolean)
   }
 }
 
-/** the player's pickup: standing still by someone who may join fills a hold, and when it is full they
- * join. one at a time, the lowest id first, and the same one until they join or the hold breaks:
- * moving, a full line, or them no longer there to take ends it, and none of it goes to the next one */
-function hold(w: World, can: Agent[], ok: boolean, join: (b: Agent) => void) {
-  let b = w.grab ? can.find((x) => x.id === w.grab!.id) : undefined;
-  if (!ok || !b) w.grab = null;
+/** who an actor that leads could pick up from where it stands: checked in and in reach, or waiting at
+ * the door of a home it stands at */
+function pickable(w: World, l: LevelDef, a: Agent): Agent[] {
+  const can: Agent[] = [];
+  for (const b of w.agents) if (b.state === "ready" && near(b, a, PICKUP_RADIUS)) can.push(b);
+  for (const h of all(l, "house"))
+    if (isOpen(w, h.locked) && near(a, h.at, h.r))
+      for (const b of w.agents) if (b.house === h.id && waiting(w, l, b)) can.push(b);
+  return can;
+}
+
+/** the pickup, the player's (its hold kept on the world) or a guard's (kept on the guard): standing still
+ * by someone who may join fills a hold, and when it is full they join. one at a time, the lowest id
+ * first, and the same one until they join or the hold breaks: moving, a full line, or them no longer
+ * there to take ends it, and none of it goes to the next one */
+function hold(by: { grab?: Grab | null }, can: Agent[], ok: boolean, join: (b: Agent) => void) {
+  let b = by.grab ? can.find((x) => x.id === by.grab!.id) : undefined;
+  if (!ok || !b) by.grab = null;
   if (!ok) return;
   if (!b) {
     b = can.reduce<Agent | undefined>((m, x) => (!m || x.id < m.id ? x : m), undefined);
     if (!b) return;
-    w.grab = { id: b.id, t: 0 };
+    by.grab = { id: b.id, t: 0 };
   }
-  const g = w.grab!;
+  const g = by.grab!;
   g.t += DT;
   // a little slack so 36 steps of 1/60 make the 0.6, whatever the rounding
   if (g.t < HOLD - 1e-9) return;
-  w.grab = null;
+  by.grab = null;
   join(b);
 }
 
@@ -1144,7 +1152,12 @@ function helpers(w: World, l: LevelDef) {
       const desk = all(l, "checkin")[0];
       if (desk) goal = desk.at;
     } else if (h.kind === "escort") {
-      goal = escortGoal(w, l, h, claimed) ?? goal;
+      // someone to pick up right here and room in its line: it stands still for the hold, as the player
+      // does, and nobody else goes for them
+      const mark = (b: Agent) => (b.state === "ready" ? `a${b.id}` : `h${b.house}`);
+      const here = followers(w, h).length < HELPER_LINE ? pickable(w, l, h).filter((b) => b.id === h.grab?.id || !claimed.has(mark(b))) : [];
+      for (const b of here) claimed.add(mark(b));
+      goal = here.length ? { x: h.x, y: h.y } : escortGoal(w, l, h, claimed) ?? goal;
     } else if (h.kind === "collector") {
       // coins in hand go to the safe before any more are fetched; never from the safe, never off the floor
       const safe = all(l, "safe")[0];
@@ -1300,8 +1313,10 @@ export function restore(raw: string | null, levels: LevelDef[]): World | null {
     const pk = got.picked as { n?: unknown; kind?: unknown } | null | undefined;
     back.picked = { n: typeof pk?.n === "number" && Number.isFinite(pk.n) && pk.n >= 0 ? pk.n : 0, kind: kind(pk?.kind) };
     back.took = tookFrom((w as Partial<Record<"took", unknown>>).took);
-    // a hold half done when the game was put away starts over: nobody joins off a stale timer
+    // a hold half done when the game was put away starts over, the player's and every guard's: nobody
+    // joins off a stale timer
     back.grab = null;
+    for (const a of back.agents) delete a.grab;
     // a collector's coins are put in the safe on the way back in, so a reload never loses or doubles them
     const safe = all(levels[w.level], "safe")[0];
     for (const a of back.agents) {
