@@ -14,7 +14,8 @@ import {
 } from "three";
 import { WALL, walls } from "../engine/geom.ts";
 import {
-  CLEAN_TIME, DIRT_MAX, dirtSpots, inCare, isDone, isOpen, mood, nurseAt, padVisible, pileAt, resting, STAMP_AT, STAMP_HOLD, stampAt, stamped,
+  bedside, CLEAN_TIME, cureOf, DIRT_MAX, dirtSpots, inCare, isDone, isOpen, mood, nurseAt, padVisible, pileAt, resting, STAMP_AT, STAMP_HOLD, stampAt,
+  stamped,
 } from "../engine/sim.ts";
 import type { Agent, AnyStation, Coin, LevelDef, Mood, Rect, RoomDef, World } from "../engine/types.ts";
 import type { Action, Palette, Part, Pose, Skin } from "../skins/types.ts";
@@ -74,7 +75,17 @@ export function sway(id: number, t: number, x: number, y: number, heading: numbe
  * its feet go that far down the bed from the pillow and it is lifted onto the sheet. drawing only: the
  * seat in the sim does not move. home bunks use the same alignment, with their own mattress height */
 export const REST_HEAD = 26.08, REST_UNDER = 4.8;
+/** sat up in a care bed: the seat's hips this far down the bed from the pillow, and lowered this much so the
+ * legs, out along the bed, lie on its sheet */
+export const SIT_BACK = 7, SIT_UNDER = 5;
 export function restIn(l: LevelDef, a: Agent, action: Action): { x: number; z: number; heading: number; up: number } | null {
+  // treated by the nurse: sat up in the care bed, back to the pillow, legs along the sheet
+  if (action === "sit" && inCare(l, a)) {
+    const st = l.stations.find((s) => s.id === a.station);
+    const seat = st?.kind === "facility" ? st.seats[a.seat] : undefined;
+    if (!seat) return null;
+    return { x: seat.at.x, z: seat.at.y + CARE_BED_SHAPE.pillow + SIT_BACK, heading: 0, up: CARE_BED_SHAPE.sheetTop - SIT_UNDER };
+  }
   if (action !== "sleep") return null;
   if (a.state === "home") {
     const home = l.stations.find(s => s.id === a.house);
@@ -101,13 +112,27 @@ export function gymStance(action: Action): { heading: number; up: number } | nul
   return null;
 }
 
+/** what the nurse is doing, read off the sim: walking to a bed or back to her spot, or at a bedside
+ * treating, with what (a word the skin draws) and the bed she faces */
+export function nurseDoing(w: World, l: LevelDef): { walking: boolean; tool: string; face: { x: number; y: number } | null } {
+  const n = w.nurse, care = l.stations.find((s) => s.kind === "facility" && !!s.keeper && !!s.zone);
+  const p = n.patient >= 0 ? w.agents.find((a) => a.id === n.patient) : undefined;
+  const spot = (p && bedside(l, p)) || (care?.kind === "facility" ? care.keeper : undefined);
+  const walking = !!spot && Math.hypot(spot.x - n.x, spot.y - n.y) > 0.5;
+  if (!p || walking) return { walking, tool: "", face: null };
+  const st = l.stations.find((s) => s.id === p.station);
+  return { walking, tool: cureOf(l, p), face: st?.kind === "facility" ? st.seats[p.seat]?.at ?? null : null };
+}
+
 /** what a character is doing, for the skin to pose. only someone ok sleeps */
 export function actionOf(w: World, l: LevelDef, a: Agent): Action {
   if (a.state === "fight") return "fight";
   // a riot's crowd walks to the corridor, then squares up where each actually stands
   if (a.state === "riot") return a.moving ? "walk" : "fight";
-  // resting off a bump, in bed at home or in a care bed
-  if ((a.state === "home" && resting(a)) || inCare(l, a)) return "sleep";
+  // in a care bed: lying down until the nurse has treated them, then sat up until they are well
+  if (inCare(l, a)) return a.treat === undefined ? "sleep" : "sit";
+  // resting off a bump, in bed at home
+  if (a.state === "home" && resting(a)) return "sleep";
   if (a.state === "use") {
     const st = l.stations.find((s) => s.id === a.station);
     if (st?.kind === "sink") return a.carry ? "eat" : "sit";
@@ -368,6 +393,9 @@ export function createView(canvas: HTMLCanvasElement, skin: Skin) {
   const headings = new Map<number, number>();
   let camReady = false;
   let nurseDrawn = false;
+  // the nurse as last drawn: where, how far she has walked and which way she faces, and what she was doing
+  let nursePast: { x: number; y: number } | null = null, nurseWalk = 0, nurseHeading = 0;
+  const nurseNow = { x: 0, y: 0, action: "", tool: "" };
   let cssW = 1, cssH = 1;
 
   // coins that were on the floor last frame, to fly the picked ones to the warden. what he picked up
@@ -712,26 +740,46 @@ export function createView(canvas: HTMLCanvasElement, skin: Skin) {
           coin(x + Math.cos(heading) * (9 + (k ? 1.5 : -1)), 9.5 * s, z - Math.sin(heading) * (9 + (k ? 1.5 : -1)), heading + (k ? 0.5 : -0.3), 0.7, 1.2, k);
       }
     }
-    // the nurse stands between the beds, facing the room. drawn only: nobody in the sim walks round her
+    // the nurse walks her round between the beds: to whoever is waiting, a moment treating them with what
+    // they need, then back to her spot facing the room. drawn only: nobody in the sim walks round her
     const nurse = nurseAt(w, l);
     nurseDrawn = !!nurse;
+    nurseNow.action = "";
+    nurseNow.tool = "";
     if (nurse) {
+      const doing = nurseDoing(w, l);
+      const moved = nursePast ? Math.hypot(nurse.x - nursePast.x, nurse.y - nursePast.y) : 0;
+      nurseWalk += moved;
+      let want = nurseHeading;
+      if (doing.walking && moved > 0.01 && nursePast) want = Math.atan2(nurse.x - nursePast.x, nurse.y - nursePast.y);
+      else if (doing.face) want = Math.atan2(doing.face.x - nurse.x, doing.face.y - nurse.y);
+      else if (!doing.walking) want = 0;
+      let d = want - nurseHeading;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      nurseHeading += d * Math.min(1, dt * 12);
+      nursePast = { x: nurse.x, y: nurse.y };
       pose.kind = "nurse";
-      pose.action = "stand";
-      pose.walk = 0;
+      pose.action = doing.walking ? "walk" : doing.tool ? "treat" : "stand";
+      pose.walk = nurseWalk;
       pose.t = t;
       pose.look = 0;
       pose.uniform = false;
       pose.carry = 0;
       pose.mood = "ok";
+      pose.hold = doing.tool;
       const r = skin.model.root(pose);
-      e.set(r.pitch, 0, 0, "YXZ");
+      e.set(r.pitch, nurseHeading, 0, "YXZ");
       q.setFromEuler(e);
       v.set(nurse.x, r.lift, nurse.y);
       root.compose(v, q, one);
       skin.model.pose(pose, put);
+      pose.hold = "";
       blob(nurse.x, nurse.y, 8);
-    }
+      nurseNow.x = nurse.x;
+      nurseNow.y = nurse.y;
+      nurseNow.action = pose.action;
+      nurseNow.tool = doing.tool;
+    } else nursePast = null;
     for (const p of partList) {
       p.mesh.count = p.used;
       p.mesh.instanceMatrix.needsUpdate = true;
@@ -942,6 +990,7 @@ export function createView(canvas: HTMLCanvasElement, skin: Skin) {
       lastFloor = -1;
       fly.fill(0);
       stampDrawn = stampLatch();
+      nursePast = null;
       // nothing being cleared carries over, and the still parts are drawn afresh for this world, its
       // open cells taken as they are: a bought cell never shows being cleared twice
       reveals.length = 0;
@@ -956,6 +1005,7 @@ export function createView(canvas: HTMLCanvasElement, skin: Skin) {
       care: built?.care ?? 0,
       gym: { pieces: built?.gym ?? 0, bags: bagsDrawn, swinging: bagsSwinging },
       nurse: nurseDrawn,
+      nurseNow: { ...nurseNow },
       tiers: built?.tiers ?? 0,
       training: built?.training ?? 0,
       rubble: {

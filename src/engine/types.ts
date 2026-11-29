@@ -181,8 +181,13 @@ export interface LevelDef {
    * lowest id gets a bump of `bump` seconds to rest off at home, and no riot starts for `calm` seconds */
   riot: { rank: number; min: number; max: number; warn: number; hold: number; calm: number; bump: number; at: Pt };
   /** once a care bed is open, someone well at home comes down with one of `kinds` about every `every` seconds */
-  sick: { every: number; kinds: string[] };
+  /** `cures` is what the nurse treats each kind with, a word the skin draws; a bump, or a kind not named, gets
+   * the plain one the skin has */
+  sick: { every: number; kinds: string[]; cures?: Record<string, string> };
 }
+
+/** the nurse: where she is, the one she is treating (-1 for nobody) and seconds into that treatment */
+export interface Nurse { x: number; y: number; patient: number; t: number }
 
 /** worst first: cross (a need run out), upset (unrest built up), needy (a need low), ok */
 export type Mood = "ok" | "needy" | "upset" | "cross";
@@ -229,6 +234,8 @@ export interface Agent {
   trail: Pt[];
   /** a guard standing still by someone to lead them, the same hold as the player's own. never kept over a reload */
   grab?: Grab | null;
+  /** in a care bed: seconds since the nurse treated them. absent until she has */
+  treat?: number;
 }
 export interface Mess { id: number; kind: string; x: number; y: number; station: string; seat: number; clean: number }
 export interface Coin { x: number; y: number; house: string }
@@ -287,6 +294,8 @@ export interface World {
   /** the player standing still by someone to lead them: who, and seconds held so far. it lives only
    * while the player keeps still beside them; a reload or a new level starts with none */
   grab: Grab | null;
+  /** the nurse, walking about her office; where she stands is only drawn, nothing walks round her */
+  nurse: Nurse;
 }
 export interface Alert { kind: "squabble" | "riot"; x: number; y: number; ids: number[]; held: number; warn: number }
 export interface Grab { id: number; t: number }

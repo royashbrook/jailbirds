@@ -12,8 +12,9 @@ function world() {
   Object.assign(w, { rank: 4, bought: ["guard"], fightIn: 1e9, sickIn: 1e9 });
   w.ride = { state: "away", x: -100, t: 1e9 };
   w.boost.t = 1e9;
-  // the warden down by the hall, the guard at home: it walks up to the first cell for the hungry one
-  Object.assign(w.agents[0], { x: 330, y: 300 });
+  // the warden in the cells' corridor, near enough to see the first cell's door but not at it; the guard
+  // at home: it walks up to the first cell for the hungry one
+  Object.assign(w.agents[0], { x: 130, y: 240 });
   const guard = { id: w.nextId++, kind: "escort", x: L.helperHome.x, y: L.helperHome.y, face: 1, moving: false, walk: 0, look: 0, tags: [],
     state: "idle", leader: -1, house: "", slot: -1, station: "", seat: -1, needs: {}, unrest: 0, served: 0, hurt: 0, rest: 0, t: 0, carry: 0,
     cash: 0, path: [], trail: [] };

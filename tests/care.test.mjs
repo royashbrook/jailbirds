@@ -205,12 +205,13 @@ for (const level of [0, 1]) {
 }
 
 test("a full care room: the next one rests at home, nobody is led off to stand in a line, and it is taken once a seat is free", () => {
-  // both seats in use by two nearly well, a third bumped in its bed in c1 with the player at its door
+  // both seats in use by two nearly well, a third bumped in its bed in c1 with the player at its door.
+  // nearly well means the nurse has already seen them (#70: nobody leaves a care bed untreated)
   const w = careJail({ hurt: [2, 2, BUMP] });
   const care = station(w, "hospital");
   const [a, b, c] = residents(w);
   a.station = b.station = "hospital";
-  [a, b].forEach((r, i) => Object.assign(r, { state: "use", seat: i, x: care.seats[i].at.x, y: care.seats[i].at.y }));
+  [a, b].forEach((r, i) => Object.assign(r, { state: "use", seat: i, x: care.seats[i].at.x, y: care.seats[i].at.y, treat: 0 }));
   const door = station(w, "c1").at;
   Object.assign(player(w), { x: door.x, y: door.y });
   const hurt = c.hurt;

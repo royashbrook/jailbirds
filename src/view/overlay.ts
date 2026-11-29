@@ -4,7 +4,7 @@
 // come in, the ring where a pad was bought, the ring that fills over someone the
 // warden stands still by, and the thumb stick. every element is made
 // once and reused; a frame only moves them and changes text that changed.
-import { followers, HOLD, isDone, noBed, padVisible, SETTLE, wants } from "../engine/sim.ts";
+import { cureOf, followers, HOLD, inCare, isDone, noBed, padVisible, SETTLE, wants } from "../engine/sim.ts";
 import type { Agent, AnyStation, LevelDef, World } from "../engine/types.ts";
 import type { Skin } from "../skins/types.ts";
 import type { ScreenPoint } from "./view.ts";
@@ -81,6 +81,11 @@ export function createOverlay(root: HTMLElement) {
     return s;
   };
   const pops = Array.from({ length: 8 }, (): Pop => ({ slot: decor(make("pop", "<b></b>")), kind: "coin", n: 0, born: 0, live: false }));
+  // at the nurse's: what the patient says as she treats them, and a twinkle over each one sat up better
+  const cure = decor(make("cure", "<b></b>"));
+  const sparkles = Array.from({ length: 4 }, () => decor(make("sparkle", "<i></i><i></i><i></i>")));
+  /** frames the patient's word was up and the last word said, frames a sparkle was up: for tests */
+  const care = { said: 0, word: "", sparkles: 0 };
   const rings = Array.from({ length: 4 }, (): Ring => ({ slot: decor(make("ring")), x: 0, y: 0, born: 0, live: false }));
   const tally = { coins: 0, stars: 0, rings: 0 };
   /** the frames a guard's ring was drawn, and the fullest one seen: for tests */
@@ -142,7 +147,10 @@ export function createOverlay(root: HTMLElement) {
     r.live = true;
   }
 
-  function update(w: World, l: LevelDef, view: View, skin: Skin, words: { full: string; noBed: string }, thumb: Thumb, cssW: number, cssH: number, now: number) {
+  function update(
+    w: World, l: LevelDef, view: View, skin: Skin, words: { full: string; noBed: string; cure?: Record<string, string> }, thumb: Thumb, cssW: number,
+    cssH: number, now: number,
+  ) {
     // need bubbles over heads: waiting at home, in the warden's line, and on the way
     // to the seat, so it always shows where someone wants to go until they get there
     let b = 0;
@@ -344,6 +352,33 @@ export function createOverlay(root: HTMLElement) {
     for (const a of w.agents) if (a.kind !== "player" && a.grab) ring(a.grab, a.kind);
     for (; h < holds.length; h++) show(holds[h], false);
 
+    // the nurse treating someone: what they say, over their bed, for as long as she is at it
+    const nu = w.nurse, patient = nu && nu.patient >= 0 && nu.t > 0 ? w.agents.find((a) => a.id === nu.patient) : undefined;
+    const said = patient ? words.cure?.[cureOf(l, patient)] : undefined;
+    let saying = false;
+    if (patient && said) {
+      view.screen(patient.x, view.height, patient.y, pt);
+      if (pt.on) {
+        label(cure, said, () => (cure.el.firstElementChild!.textContent = said));
+        move(cure, pt.x, Math.max(pt.y, TOP));
+        saying = true;
+        care.said++;
+        care.word = said;
+      }
+    }
+    show(cure, saying);
+    // and a twinkle over each one she has seen, sat up in bed until they are well
+    let k = 0;
+    for (const a of w.agents) {
+      if (k >= sparkles.length || a.treat === undefined || !inCare(l, a)) continue;
+      view.screen(a.x, view.height, a.y, pt);
+      if (!pt.on) continue;
+      move(sparkles[k], pt.x, Math.max(pt.y, TOP));
+      show(sparkles[k++], true);
+      care.sparkles++;
+    }
+    for (; k < sparkles.length; k++) show(sparkles[k], false);
+
     // trouble: a burst over the squabble, an arrow pointing to it from the edge
     const al = w.alert;
     // the arrow only points the way to a squabble off the screen; one in view has its shout
@@ -390,5 +425,5 @@ export function createOverlay(root: HTMLElement) {
     for (const r of rings) r.live = false;
   }
 
-  return { update, gain, ring, reset, shown: () => ({ ...tally }), staffHolds: () => ({ ...staff }) };
+  return { update, gain, ring, reset, shown: () => ({ ...tally }), staffHolds: () => ({ ...staff }), careShown: () => ({ ...care }) };
 }

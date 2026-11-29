@@ -116,6 +116,7 @@ export function create(levels: LevelDef[], level = 0, seed = 1): World {
     carryMax: l.carry, lineMax: l.line, speed: l.speed, rank: 1, stars: 0, released: 0, settled: 0,
     alert: null, fightIn: l.fights.every, riotCalm: 0, sickIn: l.sick.every, boost: { x: 0, y: 0, here: false, t: l.boost.every }, boosted: 0,
     boostKind: "skates", mountKind: "skates", fairy: idleFairy(), picked: { n: 0, kind: "skates" }, took: noneTaken(), grab: null,
+    nurse: nurseHome(l),
   };
 }
 const noneTaken = (): Took => ({ n: 0, floor: 0, rank: 0, piles: {} });
@@ -224,15 +225,71 @@ function careSeat(w: World, l: LevelDef, a: Agent): { st: S<"facility">; seat: n
 /** how many care beds are open: none until the room is bought */
 const careBeds = (w: World, l: LevelDef) =>
   l.stations.reduce((n, st) => n + (isCare(st) ? (st as S<"facility">).seats.filter((s) => isOpen(w, s.locked)).length : 0), 0);
-/** where the nurse stands, once the room the nurse works in is open */
-export function nurseAt(w: World, l: LevelDef): Pt | null {
+/** the care station the nurse works at, once its room is open */
+function nurseRoom(w: World, l: LevelDef): S<"facility"> | null {
   for (const st of l.stations) {
     if (!isCare(st)) continue;
     const care = st as S<"facility">;
-    if (care.keeper && care.seats.length && isOpen(w, care.seats[0].locked)) return care.keeper;
+    if (care.keeper && care.seats.length && isOpen(w, care.seats[0].locked)) return care;
   }
   return null;
 }
+/** where the nurse is, once the room she works in is open */
+export function nurseAt(w: World, l: LevelDef): Pt | null {
+  return nurseRoom(w, l) ? { x: w.nurse.x, y: w.nurse.y } : null;
+}
+/** how fast the nurse walks between beds, and the seconds she spends treating each one */
+export const NURSE_SPEED = 80;
+export const TREAT = 1.2;
+/** the recovery work someone in a care bed cannot get below until the nurse has seen them: nobody walks
+ * out untreated. a full case is seen long before it gets this low */
+export const TREAT_LEFT = 1;
+/** someone in a care bed, settled in it, the nurse has not treated yet */
+const untreated = (l: LevelDef, a: Agent) => inCare(l, a) && !a.path.length && a.treat === undefined;
+/** where the nurse stands to treat someone: beside their bed, on the side toward the middle of the room */
+export function bedside(l: LevelDef, a: Agent): Pt | null {
+  const st = byId(l, a.station);
+  if (st?.kind !== "facility" || !st.zone || !st.seats[a.seat]) return null;
+  const seat = st.seats[a.seat].at, mid = st.zone.x + st.zone.w / 2;
+  return { x: seat.x + (seat.x < mid ? 22 : -22), y: seat.y + 6 };
+}
+/** what the nurse treats someone with: what the content gives for their trouble, or a bump's ice pack */
+export const cureOf = (l: LevelDef, a: Agent) => (a.sick && l.sick.cures?.[a.sick]) || "ice";
+/** the nurse's round: to the bed of whoever has waited there longest (the lowest id first), a moment
+ * treating them, then the next, and back to her spot when nobody is waiting. she walks no route: the
+ * office is open floor and she never leaves it */
+function nursing(w: World, l: LevelDef) {
+  const care = nurseRoom(w, l);
+  if (!care?.keeper) return;
+  const n = w.nurse;
+  let p = n.patient >= 0 ? w.agents.find((a) => a.id === n.patient && untreated(l, a)) : undefined;
+  if (!p) {
+    n.patient = -1;
+    n.t = 0;
+    p = w.agents.filter((a) => untreated(l, a)).reduce<Agent | undefined>((m, a) => (!m || a.id < m.id ? a : m), undefined);
+    if (p) n.patient = p.id;
+  }
+  const to = (p && bedside(l, p)) || care.keeper;
+  const d = dist(n, to), s = NURSE_SPEED * DT;
+  if (d > s) {
+    n.x += ((to.x - n.x) / d) * s;
+    n.y += ((to.y - n.y) / d) * s;
+    return;
+  }
+  n.x = to.x;
+  n.y = to.y;
+  if (!p) return;
+  n.t += DT;
+  if (n.t < TREAT - 1e-9) return;
+  p.treat = 0;
+  n.patient = -1;
+  n.t = 0;
+}
+const nurseHome = (l: LevelDef) => {
+  const care = l.stations.find(isCare) as S<"facility"> | undefined;
+  const at = care?.keeper ?? l.start;
+  return { x: at.x, y: at.y, patient: -1, t: 0 };
+};
 /** a resident resting off a bump at home who may be led to care: its own allowance, apart from atEase,
  * so a bumped one is still in no incident and never let out */
 const careWaiting = (w: World, l: LevelDef, a: Agent) => a.state === "home" && resting(a) && a.rest >= SETTLE && !!careSeat(w, l, a);
@@ -349,6 +406,7 @@ function goHome(w: World, l: LevelDef, a: Agent) {
   a.leader = -1;
   a.station = "";
   a.seat = -1;
+  delete a.treat;
   a.path = route(w, l, a, h.seats[a.slot].at);
 }
 
@@ -568,6 +626,7 @@ export function step(w: World, levels: LevelDef[], stick: Stick) {
 
   fights(w, l);
   sickness(w, l);
+  nursing(w, l);
 
   // followers walk the leader's trail, so they come through the same doors
   const staffSpeed = helperSpeed(w, l);
@@ -1107,8 +1166,11 @@ function residents(w: World, l: LevelDef) {
       const st = byId(l, a.station) as S<"sink"> | S<"facility">;
       if (isCare(st)) {
         // in a care seat: the recovery work that is left comes off faster than at home, needs wait,
-        // time served goes on. well again, back to the bed they kept
-        a.hurt = Math.max(0, a.hurt - CARE_RATE * DT);
+        // time served goes on. the last of it waits for the nurse to have treated them; then, sat up
+        // in bed and well again, back to the bed they kept
+        const floor = a.treat === undefined && nurseRoom(w, l) ? Math.min(a.hurt, TREAT_LEFT) : 0;
+        a.hurt = Math.max(floor, a.hurt - CARE_RATE * DT);
+        if (a.treat !== undefined) a.treat += DT;
         a.served += DT;
         if (a.hurt <= 0) {
           delete a.sick;
@@ -1334,6 +1396,10 @@ export function restore(raw: string | null, levels: LevelDef[]): World | null {
       const ill = (a as Partial<Record<"sick", unknown>>).sick;
       if (typeof ill === "string" && l.sick.kinds.includes(ill) && a.hurt > 0 && careBeds(back, l) > 0 && hasBed(l, a)) a.sick = ill;
       else delete a.sick;
+      // treated by the nurse: kept only on someone in a care bed, and only a sane time since
+      const seen = (a as Partial<Record<"treat", unknown>>).treat;
+      if (num(seen) && seen >= 0 && a.state === "use" && isCare(byId(l, a.station))) a.treat = seen;
+      else delete a.treat;
     }
     const calm = (w as Partial<Record<"riotCalm", unknown>>).riotCalm;
     back.riotCalm = num(calm) ? clamp(calm, 0, l.riot.calm) : 0;
@@ -1344,6 +1410,11 @@ export function restore(raw: string | null, levels: LevelDef[]): World | null {
     const pk = got.picked as { n?: unknown; kind?: unknown } | null | undefined;
     back.picked = { n: typeof pk?.n === "number" && Number.isFinite(pk.n) && pk.n >= 0 ? pk.n : 0, kind: kind(pk?.kind) };
     back.took = tookFrom((w as Partial<Record<"took", unknown>>).took);
+    // the nurse where she was in her office, or at her spot on a save from before she walked. whoever
+    // she was treating she starts over with: a treatment is only a moment
+    const nz = (w as Partial<Record<"nurse", unknown>>).nurse as Partial<Record<"x" | "y", unknown>> | null | undefined;
+    const ok = !!nz && typeof nz === "object" && num(nz.x) && num(nz.y) && nz.x >= 0 && nz.y >= 0 && nz.x <= l.size.w && nz.y <= l.size.h;
+    back.nurse = ok ? { x: nz!.x as number, y: nz!.y as number, patient: -1, t: 0 } : nurseHome(l);
     // a hold half done when the game was put away starts over, the player's and every guard's: nobody
     // joins off a stale timer
     back.grab = null;

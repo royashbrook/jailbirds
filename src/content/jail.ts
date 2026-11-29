@@ -107,7 +107,9 @@ function jail(n: number, name: string, scale: number, next?: string): LevelDef {
     },
     {
       id: "hospital", kind: "facility", look: "care", need: "care", use: 8, mess: "puddle", messChance: 0,
-      zone: { x: 770, y: 375, w: 160, h: 70 }, keeper: { x: 850, y: 366 },
+      // the nurse waits by her cabinet at the south wall, out of the way in from the north door, and walks
+      // to each bed to treat whoever is in it
+      zone: { x: 770, y: 375, w: 160, h: 70 }, keeper: { x: 850, y: 488 },
       seats: [
         { at: { x: 805, y: 355 }, locked: "hospital", look: "bed" },
         { at: { x: 895, y: 355 }, locked: "hospital", look: "bed" },
@@ -198,7 +200,8 @@ function jail(n: number, name: string, scale: number, next?: string): LevelDef {
     // starting picks, not measured balance: the corridor below the cells is where they gather
     riot: { rank: 3, min: 3, max: 4, warn: 5, hold: 3, calm: 30, bump: 20, at: { x: 360, y: 210 } },
     // a starting pick, not measured balance
-    sick: { every: 50, kinds: ["tummy", "cold", "toe"] },
+    // and what the nurse treats each with: a shot for a cold, medicine for a tummy ache, a bandage for a toe
+    sick: { every: 50, kinds: ["tummy", "cold", "toe"], cures: { cold: "shot", tummy: "medicine", toe: "bandage" } },
   };
 }
 
@@ -214,8 +217,12 @@ export const MAP: Place[] = [
   { id: "jail4", name: "island bay", later: true },
 ];
 
-/** the little words that pop up in the world */
-export const WORDS = { full: "max!", noBed: "no beds!" };
+/** the little words that pop up in the world. `cure` is what someone says as the nurse treats them, by what
+ * she treats them with: gentle and silly, never scary */
+export const WORDS = {
+  full: "max!", noBed: "no beds!",
+  cure: { shot: "ouch!", medicine: "yum, cherry!", bandage: "all wrapped!", ice: "ahh, cool!" } as Record<string, string>,
+};
 /** what pops up when a floor surprise is picked up */
 export const PICKED = { skates: "skates! zoom!", unicorn: "unicorn ride!", fairy: "here comes the fairy!" } as const;
 

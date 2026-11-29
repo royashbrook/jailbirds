@@ -61,6 +61,25 @@ export const DRESS: Record<string, { body: number; hat: number; pants: number }>
 export const ARM = 7;
 const reach = new Vector3(), turn = new Euler();
 
+// what the nurse treats with: a little syringe of blue medicine, a pink bottle, a white bandage roll, an ice pack
+const SYRINGE = hex("#eef6ff"), DOSE = hex("#8fd3f4"), BOTTLE = hex("#ff8fc8"), WHITE = hex("#ffffff"), ICE = hex("#8fd3f4");
+/** the thing held out in the hand at (x, y, z), pointing forward. a shot is a barrel, its needle and a
+ * plunger; medicine a bottle with a cap; a bandage a roll; ice a flat pack. nothing for anything else */
+function tool(kind: string, x: number, y: number, z: number, s: number, put: Put) {
+  if (kind === "shot") {
+    put("hat", x, y, z + 1.5 * s, Math.PI / 2, 0, 0, 0.9 * s, 4.6 * s, 0.9 * s, SYRINGE);
+    put("hat", x, y, z + 4.6 * s, Math.PI / 2, 0, 0, 0.22 * s, 2.4 * s, 0.22 * s, METAL);
+    put("dot", x, y, z - 1.2 * s, 0, 0, 0, 0.8 * s, 0.8 * s, 0.5 * s, DOSE);
+  } else if (kind === "medicine") {
+    put("hat", x, y + 1.4 * s, z + 0.8 * s, 0, 0, 0, 1.3 * s, 3 * s, 1.3 * s, BOTTLE);
+    put("dot", x, y + 3.2 * s, z + 0.8 * s, 0, 0, 0, 0.9 * s, 0.6 * s, 0.9 * s, WHITE);
+  } else if (kind === "bandage") {
+    put("hat", x, y, z + 1.2 * s, 0, 0, Math.PI / 2, 1.6 * s, 2.2 * s, 1.6 * s, WHITE);
+  } else if (kind === "ice") {
+    put("dot", x, y, z + 1.4 * s, 0, 0, 0, 2.4 * s, 0.9 * s, 1.8 * s, ICE);
+  }
+}
+
 function pose(p: Pose, put: Put) {
   const s = p.kind === "player" ? 1.15 : p.kind === "agent" ? 1 : 1.08;
   const dress = DRESS[p.kind];
@@ -119,6 +138,8 @@ function pose(p: Pose, put: Put) {
     else if (p.action === "lift") (pitch = liftPitch(p.t)), (roll = side * 0.32);
     // jabs at the bag, one arm then the other, straight out in front
     else if (p.action === "punch") pitch = -0.9 - 0.68 * Math.max(0, Math.sin(p.t * PUNCH_RATE + (side > 0 ? Math.PI : 0)));
+    // treating: one hand held out to the patient with what she treats them with, a little dab with it
+    else if (p.action === "treat") pitch = side > 0 ? -1.25 + Math.sin(p.t * (p.hold === "shot" ? 7 : 3)) * 0.12 : -0.35;
     else if (!walking && !running) pitch = Math.sin(p.t * 1.6 + side) * 0.05;
     const ax = side * (BODY_R + 1.2) * s + jitter, as = s * 0.85;
     put("limb", ax, shoulder, sz, pitch, yaw, roll, as, as, as, body);
@@ -127,6 +148,7 @@ function pose(p: Pose, put: Put) {
     hand(ARM + 0.4);
     const glove = p.action === "punch";
     put("dot", ax + reach.x, shoulder + reach.y, sz + reach.z, 0, 0, 0, (glove ? 2.9 : 2.1) * s, (glove ? 2.7 : 2.1) * s, (glove ? 3.1 : 2.1) * s, glove ? GLOVE : skin);
+    if (p.action === "treat" && side > 0) tool(p.hold ?? "", ax + reach.x, shoulder + reach.y, sz + reach.z, s, put);
     // the barbell across both hands: a bar, and a round weight on each end
     if (p.action === "lift" && side > 0) {
       const bx = jitter, by = shoulder + reach.y, bz = sz + reach.z, half = ax + reach.x + 4 * s;

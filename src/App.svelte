@@ -198,6 +198,7 @@
     sound: () => sound.report(),
     pops: () => overlay?.shown() ?? null,
     staffHolds: () => overlay?.staffHolds() ?? null,
+    care: () => overlay?.careShown() ?? null,
     map: () => ({ active: atlas.active, unlocked: [...atlas.unlocked] }),
   };
 
