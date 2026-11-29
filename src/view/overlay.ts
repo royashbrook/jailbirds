@@ -2,7 +2,8 @@
 // need bubbles, price tags, "full!", "no beds!", the squabble burst, the arrow
 // to trouble at the screen's edge, the "+3" that floats up when coins or a star
 // come in, the ring where a pad was bought, the ring that fills over someone the
-// warden stands still by, and the thumb stick. every element is made
+// warden or a guard stands still by, what a patient says as the nurse treats them,
+// and the thumb stick. every element is made
 // once and reused; a frame only moves them and changes text that changed.
 import { cureOf, followers, HOLD, inCare, isDone, noBed, padVisible, SETTLE, wants } from "../engine/sim.ts";
 import type { Agent, AnyStation, LevelDef, World } from "../engine/types.ts";
@@ -320,7 +321,7 @@ export function createOverlay(root: HTMLElement) {
     // does, and is gone the moment it ends. it reads the sim and never times anything, so a pause holds
     // it still. the player's first, then each guard's with its own
     let h = 0;
-    const ring = (g: { id: number; t: number } | null | undefined, by: string) => {
+    const holdRing = (g: { id: number; t: number } | null | undefined, by: string) => {
       const held = g ? w.agents.find((a) => a.id === g.id) : undefined;
       if (!g || !held || h >= holds.length) return;
       view.screen(held.x, view.height + 6, held.y, pt);
@@ -348,8 +349,8 @@ export function createOverlay(root: HTMLElement) {
         staff.fill = Math.max(staff.fill, Number(fill));
       }
     };
-    ring(w.grab, "player");
-    for (const a of w.agents) if (a.kind !== "player" && a.grab) ring(a.grab, a.kind);
+    holdRing(w.grab, "player");
+    for (const a of w.agents) if (a.kind !== "player" && a.grab) holdRing(a.grab, a.kind);
     for (; h < holds.length; h++) show(holds[h], false);
 
     // the nurse treating someone: what they say, over their bed, for as long as she is at it

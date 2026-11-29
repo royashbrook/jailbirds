@@ -1088,7 +1088,7 @@ function restless(w: World, l: LevelDef, a: Agent) {
  * every seat is still shut (its room not bought yet) never runs down, so nobody wants what is not there */
 function needOpen(w: World, l: LevelDef, need: string) {
   return l.stations.some((st) =>
-    (st.kind === "sink" ? isOpen(w, st.locked) : st.kind === "facility") && (st.kind === "sink" || st.kind === "facility") && st.need === need &&
+    (st.kind === "sink" || st.kind === "facility") && st.need === need && (st.kind !== "sink" || isOpen(w, st.locked)) &&
     st.seats.some((s) => isOpen(w, s.locked)));
 }
 /** where a need with nowhere to go yet rests: full or nearly, a little different for each, so they do not

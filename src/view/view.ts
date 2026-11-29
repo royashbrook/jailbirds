@@ -741,7 +741,7 @@ export function createView(canvas: HTMLCanvasElement, skin: Skin) {
       }
     }
     // the nurse walks her round between the beds: to whoever is waiting, a moment treating them with what
-    // they need, then back to her spot facing the room. drawn only: nobody in the sim walks round her
+    // they need, then back to her spot, turned to face out. drawn only: nobody in the sim walks round her
     const nurse = nurseAt(w, l);
     nurseDrawn = !!nurse;
     nurseNow.action = "";
