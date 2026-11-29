@@ -43,9 +43,21 @@ test("the care room: rubble before it is bought, then beds, one with someone res
 
   const ctx = await page.context().browser().newContext({ ...info.project.use, baseURL: info.project.use.baseURL });
   const p = await ctx.newPage();
-  await seed(p, world(["cell3", "cell4", "hospital"], true));
-  const s = await untilSim(p, (x) => x.steps > 10, 2, "running");
+  // she comes back lying in the care bed she was saved in. read on the first frame that runs: a bump of 12
+  // is gone in 4.8s of game time, and on a runner drawing a quarter second a frame the 20 frames seed()
+  // waits are more than that, so a later read finds her already well and walking home (#70 ci run 46304704149)
+  await p.addInitScript((raw) => {
+    localStorage.removeItem("jailbirds:map");
+    localStorage.setItem("jailbirds:save", raw);
+  }, JSON.stringify(world(["cell3", "cell4", "hospital"], true)));
+  await p.goto("/");
+  const first = await p.waitForFunction(() => {
+    const x = window.__jailbirds?.state();
+    return x && x.steps > 0 ? x : null;
+  }, null, { polling: "raf" });
+  const s = await first.jsonValue();
   expect(s.agents.find((a) => a.station === "hospital")?.state).toBe("use");
+  await waitFrames(p, 20);
   expect((await p.evaluate(() => window.__jailbirds.drawn().rubble)).rooms).not.toContain("hospital");
   // what the scene really drew for the care room: four beds of four boxes, one table and pack, a cabinet of
   // three, as carePieces lays out for the room bought and its extra beds not
