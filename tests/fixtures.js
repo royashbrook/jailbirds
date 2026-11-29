@@ -36,19 +36,26 @@ export function quiet() {
 //   SLOW_FRAMES=ms  every animation frame waits ms first (both engines)
 //   THROTTLE=n      devtools cpu throttling, n times slower (chromium only)
 // the specs wait on what the game has done, never on how long the wall clock took.
+const SLOW = Number(process.env.SLOW_FRAMES || 0);
+function slowFrames(ms) {
+  const raf = window.requestAnimationFrame.bind(window);
+  window.requestAnimationFrame = (cb) => setTimeout(() => raf(cb), ms);
+}
 export const test = base.extend({
   // pages from the default context
   context: async ({ context }, use) => {
     await context.addInitScript(quiet);
     await use(context);
   },
-  // and contexts a test makes itself
+  // and contexts a test makes itself: quiet too, and as slow as the rest of the run, so a page a test
+  // opens on its own is held to the same frames as the default one
   browser: [
     async ({ browser }, use) => {
       const newContext = browser.newContext.bind(browser);
       browser.newContext = async (...args) => {
         const context = await newContext(...args);
         await context.addInitScript(quiet);
+        if (SLOW > 0) await context.addInitScript(slowFrames, SLOW);
         return context;
       };
       await use(browser);
@@ -56,12 +63,7 @@ export const test = base.extend({
     { scope: "worker" },
   ],
   page: async ({ page, browserName }, use) => {
-    const slow = Number(process.env.SLOW_FRAMES || 0);
-    if (slow > 0)
-      await page.addInitScript((ms) => {
-        const raf = window.requestAnimationFrame.bind(window);
-        window.requestAnimationFrame = (cb) => setTimeout(() => raf(cb), ms);
-      }, slow);
+    if (SLOW > 0) await page.addInitScript(slowFrames, SLOW);
     const rate = Number(process.env.THROTTLE || 0);
     if (rate > 1 && browserName === "chromium") {
       const cdp = await page.context().newCDPSession(page);
