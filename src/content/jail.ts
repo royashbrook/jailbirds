@@ -93,8 +93,6 @@ function jail(n: number, name: string, scale: number, next?: string): LevelDef {
       id: "stamp", kind: "release", look: "stamp", prop: { x: 540, y: 722, w: 120, h: 24 }, at: { x: 600, y: 704 }, r: 26,
       exit: [{ x: 600, y: 818 }, { x: 790, y: 826 }], every: 0.6, pay: 10, pileAt: { x: 672, y: 774 },
     },
-    // the commissary safe outside intake: the collector puts the desks' coins in, the player takes them out
-    { id: "safe", kind: "safe", at: { x: 250, y: 785 }, r: 26, pileAt: { x: 220, y: 785 } },
     {
       // nobody leads anyone here: wanting a workout, they walk over themselves, run, lift or punch a while,
       // and go home happier. each workout pays into the pile by the door

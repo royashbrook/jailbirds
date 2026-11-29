@@ -10,7 +10,7 @@
 import { roll } from "./rng.ts";
 import { collide, dist, inside, nav, near, route as navRoute, walls, WALL, type Nav } from "./geom.ts";
 import type {
-  Agent, AgentKind, Alert, AnyStation, BoostKind, Claim, Dirt, Fairy, Grab, Job, LevelDef, Mess, Mood, MountKind, PadDef, Pt, Rect, ReleaseDef, Stick, Took, World,
+  Agent, AgentKind, Alert, AnyStation, BoostKind, Claim, Coin, Dirt, Fairy, Grab, Job, LevelDef, Mess, Mood, MountKind, PadDef, Pt, Rect, ReleaseDef, Stick, Took, World,
 } from "./types.ts";
 
 export const DT = 1 / 60;
@@ -37,8 +37,11 @@ const IDLE_GAP = 16;
 const MESS_R = 20;
 const COIN_R = 24;
 const PILE_R = 30;
-/** the least a desk's pile must hold before a collector walks over for it */
+/** the least a desk's pile must hold before a collector walks over for it, and takes it */
 export const COLLECT_MIN = 6;
+/** the least money lying together on the floor (a home's, or a reward's) a collector walks over for. a heap
+ * it passes on its way anywhere it takes too, whole */
+export const FLOOR_MIN = 3;
 const BOOST_R = 22;
 /** how near to an incident counts as being there to calm it */
 export const ALERT_R = 40;
@@ -122,12 +125,14 @@ export function create(levels: LevelDef[], level = 0, seed = 1): World {
 const noneTaken = (): Took => ({ n: 0, floor: 0, rank: 0, piles: {} });
 const idleFairy = (): Fairy => ({ todo: [], visits: 0, x: 0, y: 0, target: null, t: 0 });
 function agent(id: number, kind: AgentKind, at: Pt, look: number, l: LevelDef): Agent {
-  return {
+  const a: Agent = {
     id, kind, x: at.x, y: at.y, face: 1, moving: false, walk: 0, look, tags: [], state: kind === "agent" ? "arrive" : "idle",
     leader: -1, house: "", slot: -1, station: "", seat: -1,
     needs: kind === "agent" ? Object.fromEntries(l.needs.map((n) => [n.id, n.start])) : {},
     unrest: 0, served: 0, hurt: 0, rest: 0, t: 0, carry: 0, cash: 0, path: [], trail: [],
   };
+  if (kind === "collector") a.banked = 0;
+  return a;
 }
 
 /** a seat that clogs: a home's own facility seat, where it is (`seatAt`), where its dirt is cleaned
@@ -556,8 +561,8 @@ export function step(w: World, levels: LevelDef[], stick: Stick) {
     if (!b || b.state === "follow") by.grab = null;
   }
 
-  // only the player picks up coins, piles and boosts and pays pads (a calmer helps settle incidents, below).
-  // each pickup is written down here, where it happens, for the screen to read
+  // the player picks up coins, piles and boosts and pays pads (a calmer helps settle incidents, below, and a
+  // collector banks money too, after the player). each pickup is written down here, for the screen to read
   const before = w.floor.length;
   w.floor = w.floor.filter((c) => !near(c, p, COIN_R));
   const got = before - w.floor.length;
@@ -869,34 +874,78 @@ function buy(w: World, l: LevelDef, pad: PadDef) {
   // next level. this world, its money and everyone in it stay just as they are
 }
 
-/** a collector's pile: the fullest of the piles stations pay into (never the safe's), once it holds
- * enough to be worth the walk */
-function collectFrom(w: World, l: LevelDef) {
-  let best: { id: string; pileAt: Pt } | null = null;
+/** somewhere money is waiting for a collector: a station's pile, the coins in front of a home, or coins
+ * lying loose (a reward), with how many there are. `key` tells two collectors apart on the same one */
+export interface Stash { key: string; at: Pt; n: number }
+/** every place worth a collector's walk right now: a pile holding COLLECT_MIN, the coins of one home or
+ * one loose heap FLOOR_MIN. a home's coins all lie within reach of its coin spot */
+export function stashes(w: World, l: LevelDef): Stash[] {
+  const out: Stash[] = [];
   for (const st of l.stations) {
-    const at = st.kind === "safe" ? undefined : pileAt(st);
-    if (at && (w.piles[st.id] ?? 0) >= COLLECT_MIN && (!best || w.piles[st.id] > w.piles[best.id])) best = { id: st.id, pileAt: at };
+    const at = pileAt(st), n = w.piles[st.id] ?? 0;
+    if (at && n >= COLLECT_MIN) out.push({ key: `pile:${st.id}`, at, n });
+  }
+  for (const h of heaps(w, l)) if (h.coins.length >= FLOOR_MIN) out.push({ key: h.key, at: h.at, n: h.coins.length });
+  return out;
+}
+/** the floor's money in heaps: each home's coins about its coin spot, and loose ones, each heap the coins
+ * that lie within reach of one another. `at` is where to stand for it: a home's coin spot, or the coin of a
+ * loose heap nearest its middle. a collector takes a heap whole, so it never leaves part of one */
+function heaps(w: World, l: LevelDef): { key: string; at: Pt; coins: Coin[] }[] {
+  const out: { key: string; at: Pt; coins: Coin[] }[] = [];
+  const homes = all(l, "house");
+  for (const h of homes) {
+    const coins = w.floor.filter((c) => c.house === h.id);
+    if (coins.length) out.push({ key: `home:${h.id}`, at: h.coinAt, coins });
+  }
+  const loose = w.floor.filter((c) => !homes.some((h) => h.id === c.house));
+  const taken = new Set<Coin>();
+  for (const c of loose) {
+    if (taken.has(c)) continue;
+    const coins = [c];
+    taken.add(c);
+    for (let i = 0; i < coins.length; i++)
+      for (const d of loose) if (!taken.has(d) && near(coins[i], d, COIN_R)) (taken.add(d), coins.push(d));
+    const mx = coins.reduce((n, d) => n + d.x, 0) / coins.length, my = coins.reduce((n, d) => n + d.y, 0) / coins.length;
+    const mid = coins.reduce((m, d) => (dist(d, { x: mx, y: my }) < dist(m, { x: mx, y: my }) ? d : m));
+    out.push({ key: `loose:${c.x},${c.y}`, at: { x: mid.x, y: mid.y }, coins });
+  }
+  return out;
+}
+/** standing by a heap: by a home's coin spot, or by any coin of a loose heap */
+const byHeap = (a: Pt, heap: { key: string; at: Pt; coins: Coin[] }) =>
+  near(a, heap.at, COIN_R) || (heap.key.startsWith("loose:") && heap.coins.some((c) => near(a, c, COIN_R)));
+/** where a collector goes next: the most money not already another collector's, the nearer of two the same */
+function collectFrom(h: Agent, claimed: Map<string, number>, waiting: Stash[]): Stash | null {
+  let best: Stash | null = null;
+  for (const s of waiting) {
+    if ((claimed.get(s.key) ?? h.id) !== h.id) continue;
+    if (!best || s.n > best.n || (s.n === best.n && dist(h, s.at) < dist(h, best.at))) best = s;
   }
   return best;
 }
-/** collectors at work: with empty hands, sweep up the pile they came for; with coins, put them in the safe */
+/** collectors at work: a heap of floor coins it stands by, whole, and any pile in reach worth taking, go
+ * straight into the bank, the player's own money, and the collector counts them in */
 function collect(w: World, l: LevelDef) {
-  const safe = all(l, "safe")[0];
-  if (!safe) return;
   for (const h of w.agents) {
     if (h.kind !== "collector") continue;
-    if (h.cash > 0) {
-      if (near(h, safe.at, safe.r)) {
-        w.piles[safe.id] = (w.piles[safe.id] ?? 0) + h.cash;
-        h.cash = 0;
+    let got = 0;
+    const gone = new Set<Coin>();
+    for (const heap of heaps(w, l)) if (byHeap(h, heap)) for (const c of heap.coins) gone.add(c);
+    if (gone.size) {
+      w.floor = w.floor.filter((c) => !gone.has(c));
+      got += gone.size;
+    }
+    for (const st of l.stations) {
+      const at = pileAt(st), n = w.piles[st.id] ?? 0;
+      if (at && n >= COLLECT_MIN && near(h, at, PILE_R)) {
+        got += n;
+        w.piles[st.id] = 0;
       }
-      continue;
     }
-    const st = collectFrom(w, l);
-    if (st && near(h, st.pileAt, PILE_R)) {
-      h.cash = w.piles[st.id];
-      w.piles[st.id] = 0;
-    }
+    if (!got) continue;
+    w.coins += got;
+    h.banked = (h.banked ?? 0) + got;
   }
 }
 
@@ -1096,7 +1145,7 @@ function needOpen(w: World, l: LevelDef, need: string) {
 export const needRest = (id: number) => 1 - 0.4 * ((id * 0.6180339887) % 1);
 /** where coins from a station stack for the player to walk over, if it pays into a pile */
 export function pileAt(st: AnyStation): Pt | undefined {
-  if (st.kind === "checkin" || st.kind === "release" || st.kind === "safe") return st.pileAt;
+  if (st.kind === "checkin" || st.kind === "release") return st.pileAt;
   if (st.kind === "facility" && st.pay) return st.pileAt;
   return undefined;
 }
@@ -1224,6 +1273,15 @@ function residents(w: World, l: LevelDef) {
 function helpers(w: World, l: LevelDef) {
   // what each guard is already going to fetch this step, so two guards never go for the same one
   const claimed = new Set<string>();
+  // and the money each collector is going for, so two never walk to the same heap. one already on its way
+  // to some keeps it, whoever comes first in the list
+  const gathering = new Map<string, number>();
+  const waiting = stashes(w, l);
+  for (const h of w.agents) {
+    const end = h.kind === "collector" ? h.path.at(-1) : undefined;
+    const s = end && waiting.find((x) => dist(x.at, end) < 1 && !gathering.has(x.key));
+    if (s) gathering.set(s.key, h.id);
+  }
   const speed = helperSpeed(w, l), carry = helperCarry(w, l);
   let k = 0;
   for (const h of w.agents) {
@@ -1256,10 +1314,13 @@ function helpers(w: World, l: LevelDef) {
       for (const b of here) claimed.add(mark(b));
       goal = here.length ? { x: h.x, y: h.y } : escortGoal(w, l, h, claimed) ?? goal;
     } else if (h.kind === "collector") {
-      // coins in hand go to the safe before any more are fetched; never from the safe, never off the floor
-      const safe = all(l, "safe")[0];
-      if (h.cash > 0) goal = safe?.at ?? goal;
-      else goal = collectFrom(w, l)?.pileAt ?? goal;
+      // its rounds: to the most money waiting that no other collector is going for. what it picks up goes
+      // in the bank there and then, so it never walks anywhere to put it down
+      const s = collectFrom(h, gathering, waiting);
+      if (s) {
+        gathering.set(s.key, h.id);
+        goal = s.at;
+      }
     } else if (h.kind === "calmer") {
       // to the incident while there is one, warning or not; with none, back to stand with the others
       if (w.alert) goal = { x: w.alert.x, y: w.alert.y };
@@ -1432,14 +1493,26 @@ export function restore(raw: string | null, levels: LevelDef[]): World | null {
     // joins off a stale timer
     back.grab = null;
     for (const a of back.agents) delete a.grab;
-    // a collector's coins are put in the safe on the way back in, so a reload never loses or doubles them
-    const safe = all(levels[w.level], "safe")[0];
+    // money goes in the bank now. what an older save had in a collector's bag, and on a pile no station
+    // pays into any more (the old safe), is put in the bank on the way back in, once: the bag is emptied
+    // and the pile gone in the same snapshot, so a reload never loses or doubles a coin
+    const piled = new Set(l.stations.filter((st) => pileAt(st)).map((st) => st.id));
+    let bank = 0;
+    const piles: Record<string, number> = {};
+    for (const [id, n] of Object.entries(back.piles && typeof back.piles === "object" ? back.piles : {})) {
+      if (piled.has(id)) piles[id] = n;
+      else if (count(n)) bank += n;
+    }
+    back.piles = piles;
     for (const a of back.agents) {
       const cash = (a as Partial<Record<"cash", unknown>>).cash;
-      a.cash = count(cash) ? cash : 0;
-      if (safe && a.cash > 0) back.piles = { ...back.piles, [safe.id]: (back.piles[safe.id] ?? 0) + a.cash };
+      if (count(cash)) bank += cash;
       a.cash = 0;
+      const banked = (a as Partial<Record<"banked", unknown>>).banked;
+      if (a.kind === "collector") a.banked = count(banked) ? banked : 0;
+      else delete a.banked;
     }
+    back.coins += bank;
     return back;
   } catch {
     return null;

@@ -178,13 +178,17 @@ test("everyone gets their workout over time with only the first row of kit, and 
   assert.ok(w.piles.gym + w.coins > 0);
 });
 
-test("a hired collector takes the gym's pile to the safe like the desks' piles, never minting or losing a coin", () => {
+// since #70 a collector banks what it picks up: the gym's pile goes straight into the player's money
+test("a hired collector banks the gym's pile like the desks' piles, never minting or losing a coin", () => {
   const w = jail({ bought: ["gym", "collector"], people: 0 });
-  w.agents.push({ ...structuredClone(player(w)), id: w.nextId++, kind: "collector", state: "idle", x: L.helperHome.x, y: L.helperHome.y, trail: [], path: [] });
+  const h = { ...structuredClone(player(w)), id: w.nextId++, kind: "collector", state: "idle", x: L.helperHome.x, y: L.helperHome.y, trail: [], path: [] };
+  w.agents.push(h);
   w.piles.gym = 8;
-  until(w, () => (w.piles.safe ?? 0) === 8, 60, "the gym's coins in the safe");
+  const coins = w.coins;
+  until(w, () => w.coins === coins + 8, 60, "the gym's coins in the bank");
   assert.equal(w.piles.gym, 0);
-  assert.equal(w.coins, 0, "the player took nothing");
+  assert.equal(h.banked, 8, "the collector banked them");
+  assert.equal(w.took.n, 0, "the player took nothing");
 });
 
 test("the view: running on a treadmill, lifting the barbell, punching the bag, each faced to its kit", () => {
@@ -234,7 +238,8 @@ for (const name of FIXTURES)
     assert.ok(w, "it opens");
     const l = LEVELS[w.level];
     assert.equal(w.v, 3);
-    assert.equal(w.coins, raw.coins);
+    // and since #70 the old safe and any collector's bag are in the bank
+    assert.equal(w.coins, raw.coins + (raw.piles.safe ?? 0) + raw.agents.reduce((n, a) => n + (a.cash ?? 0), 0));
     assert.deepEqual(w.bought, raw.bought);
     assert.deepEqual(w.paid, raw.paid);
     assert.equal(w.rank, raw.rank);

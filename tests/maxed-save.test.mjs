@@ -13,7 +13,8 @@ const progress = w => w.agents.map(a => ({ id: a.id, kind: a.kind, state: a.stat
 
 for (const name of ['pine-hill', 'desert-rock']) test(`0.1.155 maxed ${name} keeps money, purchases and occupied jobs on reload`, () => {
   const raw = JSON.parse(readFileSync(new URL(`./fixtures/v0.1.155-maxed-${name}.json`, import.meta.url), 'utf8'));
-  const safe = raw.piles.safe + raw.agents.reduce((n, a) => n + a.cash, 0);
+  // since #70 the old safe and the collector's bag go into the bank on load
+  const bank = raw.coins + raw.piles.safe + raw.agents.reduce((n, a) => n + a.cash, 0);
   assert.ok(raw.agents.some(a => a.kind === 'collector' && a.cash > 0), 'the capture exercises carried cash');
   assert.equal(raw.agents.filter(a => a.kind === 'escort').length, 3);
   assert.ok(raw.agents.filter(a => a.kind === 'agent').length >= 14);
@@ -24,8 +25,8 @@ for (const name of ['pine-hill', 'desert-rock']) test(`0.1.155 maxed ${name} kee
   for (let i = 0; i < 4; i++) {
     w = restore(JSON.stringify(w), LEVELS);
     assert.equal(total(w), total(raw));
-    assert.equal(w.coins, raw.coins);
-    assert.equal(w.piles.safe, safe, 'carried cash is deposited once, not minted or lost');
+    assert.equal(w.coins, bank, 'the safe and carried cash are banked once, not minted or lost');
+    assert.equal(w.piles.safe, undefined);
     assert.ok(w.agents.every(a => a.cash === 0));
     assert.deepEqual(w.bought, raw.bought);
     assert.deepEqual(w.paid, raw.paid);

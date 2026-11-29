@@ -10,6 +10,7 @@ const source = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: new URL('../', 
 const out = new URL(process.argv[2].replace(/\/?$/, '/'), 'file://' + process.cwd() + '/');
 await mkdir(out, { recursive: true });
 const still = { x: 0, y: 0 };
+const OLD_SAFE = { x: 220, y: 785 };
 const level = w => LEVELS[w.level];
 const people = w => w.agents.filter(a => a.kind === 'agent');
 const station = (w, kind) => level(w).stations.find(s => s.kind === kind);
@@ -80,7 +81,8 @@ async function maxed(n, seed) {
 
 async function passive(raw, setup, park, seed) {
   const w = restore(raw, LEVELS), l = level(w);
-  go(w, park === 'safe' ? station(w, 'safe').pileAt : l.start);
+  // the old safe's spot by intake: there is no safe since #70, the spot is kept so the parks compare
+  go(w, park === 'safe' ? OLD_SAFE : l.start);
   // Restore normal authored arrivals/incidents/boosts only after acquisition/position setup.
   w.ride = { state: 'away', x: -100, t: 1 };
   w.fightIn = l.fights.every;
@@ -109,13 +111,11 @@ async function passive(raw, setup, park, seed) {
   record.income = income;
   const rawEnd = JSON.stringify(w), restored = restore(rawEnd, LEVELS);
   assert.equal(balances(restored).total, end.balances.total, 'emitted maxed money survives restore');
-  assert.equal(restored.coins, w.coins);
+  // collectors bank since #70: any old bag is banked on restore. preserve value, not bag location
+  assert.equal(restored.coins, w.coins + w.agents.reduce((n, a) => n + a.cash, 0));
   assert.deepEqual(restored.bought, w.bought);
   assert.deepEqual(restored.paid, w.paid);
-  // Restore deliberately deposits carried cash into the safe. Preserve value, not bag location.
   assert.equal(restored.agents.reduce((n, a) => n + a.cash, 0), 0);
-  assert.equal(restored.piles[station(w, 'safe').id] ?? 0,
-    (w.piles[station(w, 'safe').id] ?? 0) + w.agents.reduce((n, a) => n + a.cash, 0));
   const progress = x => x.agents.map(a => ({ id: a.id, kind: a.kind, state: a.state, house: a.house,
     slot: a.slot, served: a.served, station: a.station, seat: a.seat }));
   assert.deepEqual(progress(restored), progress(w), 'emitted resident/helper identity and progress survive');
@@ -124,7 +124,6 @@ async function passive(raw, setup, park, seed) {
   await writeFile(new URL(`passive-${l.id}-${seed}-${park}.json`, out), JSON.stringify(record, null, 2));
   console.log(JSON.stringify({ kind: record.kind, jail: l.id, seed, park, elapsed: 600,
     generated: record.generated, wallet: end.balances.wallet - start.balances.wallet,
-    safe: (end.balances.piles.safe ?? 0) - (start.balances.piles.safe ?? 0),
     automaticRankMoney: record.automaticRankMoney, releases: record.releases, finalRank: end.rank, income, finalCounts: end.counts }));
   return record;
 }

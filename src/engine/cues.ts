@@ -27,6 +27,8 @@ export interface Snap {
   boost: boolean; boostKind: BoostKind; picked: number;
   /** what the player has taken so far, as the sim wrote it down: every coin in hand, and those off piles */
   took: number; tookPiles: number;
+  /** coins the player has taken off the floor: a collector banks floor coins too, and that is not a pickup */
+  tookFloor: number;
 }
 
 const pileSum = (w: World) => Object.values(w.took.piles).reduce((n, c) => n + c, 0);
@@ -48,7 +50,7 @@ export function snap(w: World): Snap {
     carry: me.carry, messes: w.messes.slice(), scrubbed: Object.fromEntries(Object.entries(w.dirt).map(([k, d]) => [k, d.removed])),
     released: w.released, rank: w.rank, settled: w.settled, alert: !!w.alert, boosted: w.boosted, ride: w.ride.state,
     unstamped: w.agents.filter((a) => a.kind === "agent" && !stamped(a)).map((a) => a.id),
-    boost: w.boost.here, boostKind: w.boostKind, picked: w.picked.n, took: tookAll(w), tookPiles: pileSum(w),
+    boost: w.boost.here, boostKind: w.boostKind, picked: w.picked.n, took: tookAll(w), tookPiles: pileSum(w), tookFloor: w.took.floor,
   };
 }
 
@@ -75,10 +77,8 @@ export function cues(before: Snap, w: World, l: LevelDef): Cue[] {
   const me = player(w);
 
   // money: coins off the floor, a pile by a desk, coins into a price tag
-  if (before.floor.length) {
-    const here = new Set(w.floor);
-    add("coin", before.floor.filter((c) => !here.has(c)).length);
-  }
+  // off the floor, as the sim wrote it down: a collector banking floor coins makes no pickup sound
+  add("coin", w.took.floor - before.tookFloor);
   // a pile is the player's only when the sim says the player took it: a collector empties piles too
   add("pile", pileSum(w) - before.tookPiles);
   if (w.bought.length > before.bought) add("buy", w.bought.length - before.bought);

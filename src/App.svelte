@@ -100,6 +100,8 @@
     saveCamera();
   }
 
+  // the words and signs over the jail, made once the page is up; sync reads it for the money count
+  let overlay: ReturnType<typeof createOverlay> | null = null;
   // what the screen watches; the world mutates in place
   let crewKey = crewOf(world, level()).join();
   let wordmark = $state(crewMark(crewOf(world, level())));
@@ -113,6 +115,8 @@
   let boosted = $state(0);
   // a count that just went up gives a little jump: each jump is a new number here
   let coinJump = $state(0);
+  // bills a collector banked that have landed on the count, as last looked at
+  let banked = 0;
   let starJump = $state(0);
   // short cheers that pop up and fade: a level up, a squabble settled, a boost
   let cheer = $state("");
@@ -174,6 +178,7 @@
 
   let canvasEl = $state<HTMLCanvasElement>();
   let overlayEl = $state<HTMLDivElement>();
+  let coinsEl = $state<HTMLDivElement>();
   let surfaceEl = $state<HTMLDivElement>();
   let dialog = $state<HTMLDialogElement>();
   $effect(() => {
@@ -199,6 +204,7 @@
     pops: () => overlay?.shown() ?? null,
     staffHolds: () => overlay?.staffHolds() ?? null,
     care: () => overlay?.careShown() ?? null,
+    bank: () => overlay?.banking() ?? null,
     map: () => ({ active: atlas.active, unlocked: [...atlas.unlocked] }),
   };
 
@@ -210,7 +216,11 @@
       crewKey = team.join();
       wordmark = crewMark(team);
     }
-    coins = world.coins;
+    // the count up top shows a collector's money once its bill has flown up to it
+    coins = Math.max(0, world.coins - (overlay?.pending(world) ?? 0));
+    const landed = overlay?.banking().landed ?? 0;
+    if (landed > banked) coinJump++;
+    banked = landed;
     crowd = `${capacity(world, l) - freeBeds(world, l)}/${capacity(world, l)}`;
     rank = world.rank;
     stars = world.stars;
@@ -429,7 +439,6 @@
 
   // the 3d view fills its space; the renderer caps the pixel ratio at 2
   let view: ReturnType<typeof createView> | null = null;
-  let overlay: ReturnType<typeof createOverlay> | null = null;
   let cssW = 1;
   let cssH = 1;
   function fit() {
@@ -519,7 +528,7 @@
     // no webgl (an old browser, a locked-down device): the shell still works and says so
     try {
       if (canvasEl) view = createView(canvasEl, skin);
-      if (overlayEl) overlay = createOverlay(overlayEl);
+      if (overlayEl) overlay = createOverlay(overlayEl, coinsEl);
     } catch {
       view = null;
       noGl = true;
@@ -550,6 +559,7 @@
     cancelAnimationFrame(raf);
     sound.quiet(true);
     view?.dispose();
+    overlay?.dispose();
     if (typeof removeEventListener === "function") {
       removeEventListener("keydown", keydown);
       removeEventListener("keyup", keyup);
@@ -570,7 +580,7 @@
       <span class="corner"><span id="version">v{__APP_VERSION__}</span><br /><span id="place">{place}</span></span>
     </div>
     <div class="stats">
-      <div class="stat" id="coins" aria-label={`money: $${coins}`}><svg class="money-mark" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2" /><ellipse cx="12" cy="12" rx="3.5" ry="3" /></svg>{#key coinJump}<b class:jump={coinJump > 0}>{coins}</b>{/key}</div>
+      <div class="stat" id="coins" bind:this={coinsEl} aria-label={`money: $${coins}`}><svg class="money-mark" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2" /><ellipse cx="12" cy="12" rx="3.5" ry="3" /></svg>{#key coinJump}<b class:jump={coinJump > 0}>{coins}</b>{/key}</div>
       <div class="stat" id="line" aria-label={`leading ${lineNow} of ${lineMax}`}><span>line</span><b class:full={lineNow >= lineMax}>{lineNow}/{lineMax}</b></div>
       <div class="stat" id="crowd"><span>beds</span><b>{crowd}</b></div>
       <div class="rank" id="rank" role="img" aria-label={`level ${rank}, ${stars} of ${need} stars to the next`}>

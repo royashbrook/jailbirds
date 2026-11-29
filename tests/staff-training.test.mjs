@@ -99,7 +99,9 @@ for (let level = 0; level < 2; level++) {
     const c = helper(w, 'collector', l.stations.find(s => s.kind === 'checkin').pileAt);
     w.piles[l.stations.find(s => s.kind === 'checkin').id] = 50;
     step(w, LEVELS, still);
-    assert.equal(c.cash, 50);
+    // the collector banks the pile (#70): all 50, nothing more for any training
+    assert.equal(c.banked, 50);
+    assert.equal(w.coins, 50);
     assert.equal(c.carry, 0);
   });
 
@@ -158,7 +160,8 @@ for (let level = 0; level < 2; level++) {
 
 test('the captured pre-training save keeps its money, purchases and capabilities', () => {
   const back = restore(JSON.stringify(old), LEVELS);
-  assert.equal(back.coins, old.coins);
+  // with the old safe and any collector's bag in the bank since #70
+  assert.equal(back.coins, old.coins + (old.piles.safe ?? 0) + old.agents.reduce((n, a) => n + (a.cash ?? 0), 0));
   assert.deepEqual(back.bought, old.bought);
   assert.deepEqual(back.paid, old.paid);
   assert.deepEqual([back.speed, back.carryMax, back.lineMax], [old.speed, old.carryMax, old.lineMax]);

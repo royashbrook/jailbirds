@@ -248,9 +248,11 @@ test("there and back: collector cash, a fairy at work, dirt, a part-paid pad and
   const value2 = total(there.world);
   const back = travel(store, there, LEVELS, "jail1", 4);
   assert.ok(back);
-  // what restore() does to any save, and only that: the clock and a hold cleared, bags into the safe
+  // what restore() does to any save, and only that: the clock and a hold cleared, and since #70 the old
+  // safe and the bag into the bank
   assert.deepEqual(back.world, restore(JSON.stringify(was), LEVELS));
-  assert.equal(back.world.piles.safe, 13);
+  assert.equal(back.world.piles.safe, undefined);
+  assert.equal(back.world.coins, 41 + 4 + 9);
   assert.equal(back.world.agents.find((x) => x.kind === "collector").cash, 0);
   assert.equal(total(back.world), coins, "not a coin made or lost");
   assert.deepEqual(back.world.fairy, was.fairy);

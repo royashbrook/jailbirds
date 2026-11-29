@@ -16,6 +16,7 @@ const GYM_ROOMS = ["gym"], GYM_NEEDS = ["workout"], GYM_PADS = ["gym", "gymkit",
 // The wider way to the nurse (#70) is the one deliberate change to old rooms: a door each in the block and
 // intake, and the showers 20 shorter. Put back exactly as they were, every other old coordinate is still pinned.
 const WIDER = { block: [{ side: "e", at: 140, width: 100 }], intake: [{ side: "e", at: 110, width: 80 }] };
+const SAFE = { id: "safe", kind: "safe", at: { x: 250, y: 785 }, r: 26, pileAt: { x: 220, y: 785 } };
 function unwiden(rooms, stations) {
   for (const [id, added] of Object.entries(WIDER)) {
     const r = rooms.find(r => r.id === id);
@@ -25,7 +26,8 @@ function unwiden(rooms, stations) {
   assert.deepEqual([showers.rect, zone], [{ x: 500, y: 310, w: 200, h: 310 }, { x: 500, y: 310, w: 200, h: 310 }]);
   return {
     rooms: rooms.map(r => WIDER[r.id] ? { ...r, doors: r.doors.slice(0, -WIDER[r.id].length) } : r.id === "showers" ? { ...r, rect: { ...r.rect, h: 330 } } : r),
-    stations: stations.map(s => s.id === "showers" ? { ...s, zone: { ...s.zone, h: 330 } } : s),
+    // and the commissary safe, back where it stood: collectors bank money now (#70), so it is gone
+    stations: stations.flatMap(s => s.id === "showers" ? [{ ...s, zone: { ...s.zone, h: 330 } }] : s.id === "stamp" ? [s, SAFE] : [s]),
   };
 }
 
