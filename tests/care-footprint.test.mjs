@@ -10,13 +10,33 @@ const BEFORE = ["25cb1f26aeb0a37fd61d471bb2bd2193dac1abe363b28633888f0ff01aacf25
 const ROOM_TIERS = [...Array.from({ length: 8 }, (_, i) => [`cell${i + 1}tier2`, `cell${i + 1}tier3`]).flat(),
   "kitchen2", "kitchen3", "canteen2", "canteen3", "wash2", "wash3"];
 const STAFF_TRAINING = ["staff2", "staff3", "cookcarry2", "cookcarry3"];
+// the gym (#70): its own room, station, need and pads, all new
+const GYM_ROOMS = ["gym"], GYM_NEEDS = ["workout"], GYM_PADS = ["gym", "gymkit", "gymfast", "gymfast2"];
+
+// The wider way to the nurse (#70) is the one deliberate change to old rooms: a door each in the block and
+// intake, and the showers 20 shorter. Put back exactly as they were, every other old coordinate is still pinned.
+const WIDER = { block: [{ side: "e", at: 140, width: 100 }], intake: [{ side: "e", at: 110, width: 80 }] };
+function unwiden(rooms, stations) {
+  for (const [id, added] of Object.entries(WIDER)) {
+    const r = rooms.find(r => r.id === id);
+    assert.deepEqual(r.doors.slice(-added.length), added, `${id}: only the new door is new`);
+  }
+  const showers = rooms.find(r => r.id === "showers"), zone = stations.find(s => s.id === "showers").zone;
+  assert.deepEqual([showers.rect, zone], [{ x: 500, y: 310, w: 200, h: 310 }, { x: 500, y: 310, w: 200, h: 310 }]);
+  return {
+    rooms: rooms.map(r => WIDER[r.id] ? { ...r, doors: r.doors.slice(0, -WIDER[r.id].length) } : r.id === "showers" ? { ...r, rect: { ...r.rect, h: 330 } } : r),
+    stations: stations.map(s => s.id === "showers" ? { ...s, zone: { ...s.zone, h: 330 } } : s),
+  };
+}
 
 test("the annex appends to both jails without changing any pre-care content", () => {
   for (const [i, l] of LEVELS.entries()) {
     // Strip only the later additions. The original hash still pins every old coordinate, rate and price.
-    const old = { ...l, sick: undefined, size: { ...l.size, w: 720 }, rooms: l.rooms.filter(r => r.id !== "hospital"),
-      stations: l.stations.filter(s => s.id !== "hospital").map(({ tiers, ...s }) => s),
-      pads: l.pads.filter(p => !["hospital", "carebeds", "riotguard", ...ROOM_TIERS, ...STAFF_TRAINING].includes(p.id)) };
+    const was = unwiden(l.rooms, l.stations);
+    const old = { ...l, sick: undefined, size: { ...l.size, w: 720 }, rooms: was.rooms.filter(r => !["hospital", ...GYM_ROOMS].includes(r.id)),
+      stations: was.stations.filter(s => !["hospital", ...GYM_ROOMS].includes(s.id)).map(({ tiers, ...s }) => s),
+      needs: l.needs.filter(n => !GYM_NEEDS.includes(n.id)),
+      pads: l.pads.filter(p => !["hospital", "carebeds", "riotguard", ...ROOM_TIERS, ...STAFF_TRAINING, ...GYM_PADS].includes(p.id)) };
     assert.equal(createHash("sha256").update(JSON.stringify(old)).digest("hex"), BEFORE[i], l.id);
     assert.deepEqual(l.size, { w: 960, h: 900 });
     const room = l.rooms.find(r => r.id === "hospital"), care = l.stations.find(s => s.id === "hospital");

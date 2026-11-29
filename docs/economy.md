@@ -105,6 +105,33 @@ the repo. no gameplay source changed during that comparison. do not rebalance
 old income from this small baseline. measure each proposed capability and a
 working active-player policy before claiming its economic benefit.
 
+## the gym and the wider way (#70)
+
+the same script and policy as above, run on main (e51d807's engine and
+content) and on this change, both from one checkout so the record's HEAD
+field is the same for both: compare the engine, not that field. the gym is
+one of the pads every maxed profile buys. its income is 2 per workout, into
+the gym's pile; the script counts it under home floor, the remainder.
+
+| jail / seed | total new money, main start / safe | with the gym start / safe | releases, main | with the gym |
+|---|---|---|---|---|
+| pine hill /37 |1614 /1584 |1532 /1708 |62 /60 |59 /62 |
+| pine hill /71 |1578 /1626 |1504 /1690 |60 /63 |57 /61 |
+| desert rock /37 |1590 /1626 |1702 /1718 |61 /63 |62 /63 |
+| desert rock /71 |1414 /1590 |1700 /1508 |58 /61 |62 /58 |
+
+home floor goes from 64 to 164..174: about a hundred coins of workouts in ten
+minutes. most of the swing in the totals is the rank threshold: one rank
+more or less in the window is 140 coins either way. fresh runs are unchanged
+in money; the intake east door takes about 1.2s off the first two releases.
+
+the first gym attempt cost about 5% (releases 57 against 62): residents who had
+served their time walked off to the gym while a guard came to let them out,
+and time served stopped while they were away. a done resident now waits at
+home, and time served goes on on the way there and through the workout (not
+the walk back). both are measured above, not
+claimed: two seeds and a stationary player are not a typical player.
+
 ## room-stage service comparison
 
 controlled600-second stationary-safe profiles, seeds37/71 in both jails.

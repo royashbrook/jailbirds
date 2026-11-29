@@ -118,7 +118,7 @@ the existing house capacity stays4..16; treatment beds never count as home beds.
 |---|---|
 | room/station id | `hospital`, look `care` |
 | room rectangle | x760, y310, width180, height210 |
-| entrance | west wall, gap starts70 down, width60, midpoint(760,410) |
+| entrance | west wall, gap starts70 down, width60, midpoint(760,410); and since #70 a north door, gap starts50 along, width80, midpoint(850,310) |
 | delivery zone | x770, y375, width160, height70 |
 | initial treatment seats | (805,355), (895,355) |
 | extra treatment seats | (805,470), (895,470) |
@@ -149,6 +149,82 @@ ride.x/t/state on restore. no unrelated price, pay or coin-frequency change.
 care look: mint/cream bedding, ice pack, small original medical cabinet and
 clear rest silhouette. no blood, guns, realistic injury or punitive isolation.
 art must show the room's two/four actual seats and occupied reservations.
+
+## #70: the gym, the nurse's round, a wider way and the guards' ring
+
+four asks from the player, one release. starting values, not measured balance,
+except where economy.md says otherwise.
+
+### a wider way to the nurse
+
+every way to the nurse used to squeeze through a40-wide corridor (34 clear of
+the walls), under the cells or between the showers and release, and a line of
+people had to file through it. four changes, both jails:
+
+| change | where |
+|---|---|
+| block east door | east wall, gap starts140 down, width100 (y160..260) |
+| nurse north door | north wall, gap starts50 along, width80 (x810..890) |
+| intake east door | east wall, gap starts110 down, width80 (y670..750) |
+| showers 20 shorter | rect h330 to h310, zone the same; seats and messes do not move |
+
+the cells now open straight onto the yard east of the block, and the nurse's
+north door faces it. the narrowest place on the widest way, measured over the
+real player walls on a2-unit grid (`tests/nurse-way.test.mjs`): from the cells
+74, from intake54, the clear width of an ordinary60 door. main measured34 on
+both. the old corridors stay; a quicker way past them is open, not forced.
+the care cabinet moved to the south wall and the nurse's spot to (850,488), so
+nothing stands in the north door's way. no save field moves; a path saved
+across the new showers wall is walked once as it was.
+
+### the gym
+
+a new room bought on a pad, rubble until then, in the yard north of the nurse
+(x780..940, y20..210, door south x800..870). both jails use the same footprint
+and the jail's price scale.
+
+| pad | base cost | rank | after | effect |
+|---|---:|---:|---|---|
+| gym | 70 | 3 | none | room, first row: treadmill, barbell, bag |
+| gymkit | 90 | 4 | gym | second row of the same three |
+| gymfast | 100 | 5 | gym | workout 4s to 3s |
+| gymfast2 | 180 | 7 | gymfast | workout 2s |
+
+`workout` is a new need: decay120, start0.8, seen to by the resident alone
+(no escort, no hint), with a dumbbell bubble at home and on the way. a need
+whose every seat is shut never runs down: until the gym is bought it rests at
+a level of each resident's own between0.6 and1 (by id), so nobody wants it,
+and they do not all want it the moment it opens. a done resident waits for release
+instead of going. time served goes on while walking there and working out.
+each workout pays2 into a pile by the door (915,238) that the player or the
+collector picks up, and takes0.25 off the resident's unrest. no mess.
+
+the gym is laid over yard that was open floor. an old save made standing there
+would open inside a room that is shut, so restore moves anyone saved inside a
+shut room, or in a wall, somewhere open: the player to the start, staff to
+their home spot, a resident back to its own bed. all they carry is kept.
+
+### the nurse's round
+
+the nurse is a world field (`nurse`: where, who, seconds in), not an agent. she
+walks (80 units/s, inside her office, no route) to the bedside of whoever has
+lain in their bed longest (the lower id on a tie), treats for1.2s, and goes back to her spot.
+the treatment is by what they have: a shot for a cold, medicine for a tummy
+ache, a bandage for a toe, an ice pack for a bump. the patient says so (a
+word over the bed), then sits up with a twinkle. recovery still comes off at
+2.5 a second in the bed, but the last1 of it waits for her, so nobody walks out
+untreated. one patient is seen within about3s, long before that floor; four
+at once are seen in turn. no health bar, nothing scary. old saves get her at
+her spot, and so does a saved position outside her office; a reload keeps who
+was treated and starts any treatment over.
+
+### the guards' ring
+
+hired guards pick people up the way the player does: standing still while the
+same ring fills for0.6s, one at a time, each guard with its own hold. a guard
+with room in its line stays for everyone in reach at that door, as it used to
+take them all at once. two holds on one person: the first to fill wins, the
+other ends that step. holds never survive a reload.
 
 ## G1: incident automation
 

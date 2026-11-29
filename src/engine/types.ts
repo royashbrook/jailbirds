@@ -62,7 +62,13 @@ export type StationDef =
    * at a seat that belongs to one house that mess clogs the seat instead, and it gets dirtier until cleaned.
    * with a zone, residents are led there; without one, they walk to it themselves. `keeper` is where
    * the person who works there stands once its first seat is open: drawn only, nothing walks round them */
-  | { id: string; kind: "facility"; seats: Seat[]; need: string; use: number; mess: string; messChance: number; look: string; zone?: Rect; keeper?: Pt };
+  | {
+      id: string; kind: "facility"; seats: Seat[]; need: string; use: number; mess: string; messChance: number; look: string; zone?: Rect; keeper?: Pt;
+      /** a use pays this into the pile at `pileAt`, for the player to walk over, and takes `soothe` off the user's unrest */
+      pay?: number; pileAt?: Pt; soothe?: number;
+      /** time served goes on while they walk there and use it, as it does at home */
+      serves?: boolean;
+    };
   /** an actor standing at `at` sends a finished follower out through `exit`: it pays, and earns a star */
 export type ReleaseDef = { id: string; kind: "release"; at: Pt; r: number; exit: Pt[]; every: number; pay: number; pileAt: Pt; look: string; prop: Rect };
 /** where a collector brings the desks' coins: it stands at `at` to put them in, they stack at `pileAt`
@@ -85,6 +91,8 @@ export interface NeedDef {
   start: number;
   /** true: the agent waits at home with a bubble until someone leads it there */
   escort: boolean;
+  /** one it sees to itself still shows its bubble while it is wanted, at home and on the way */
+  shown?: boolean;
 }
 
 /** what turns up on the floor: two rides that make the player faster, and a fairy that flies off and cleans */
@@ -175,8 +183,13 @@ export interface LevelDef {
    * lowest id gets a bump of `bump` seconds to rest off at home, and no riot starts for `calm` seconds */
   riot: { rank: number; min: number; max: number; warn: number; hold: number; calm: number; bump: number; at: Pt };
   /** once a care bed is open, someone well at home comes down with one of `kinds` about every `every` seconds */
-  sick: { every: number; kinds: string[] };
+  /** `cures` is what the nurse treats each kind with, a word the skin draws; a bump, or a kind not named, gets
+   * the plain one the skin has */
+  sick: { every: number; kinds: string[]; cures?: Record<string, string> };
 }
+
+/** the nurse: where she is, the one she is treating (-1 for nobody) and seconds into that treatment */
+export interface Nurse { x: number; y: number; patient: number; t: number }
 
 /** worst first: cross (a need run out), upset (unrest built up), needy (a need low), ok */
 export type Mood = "ok" | "needy" | "upset" | "cross";
@@ -221,6 +234,10 @@ export interface Agent {
   path: Pt[];
   /** for a leader: where it has been, newest first, so followers walk the same way through doors */
   trail: Pt[];
+  /** a guard standing still by someone to lead them, the same hold as the player's own. never kept over a reload */
+  grab?: Grab | null;
+  /** in a care bed: seconds since the nurse treated them. absent until she has */
+  treat?: number;
 }
 export interface Mess { id: number; kind: string; x: number; y: number; station: string; seat: number; clean: number }
 export interface Coin { x: number; y: number; house: string }
@@ -279,6 +296,8 @@ export interface World {
   /** the player standing still by someone to lead them: who, and seconds held so far. it lives only
    * while the player keeps still beside them; a reload or a new level starts with none */
   grab: Grab | null;
+  /** the nurse, walking about her office; where she stands is only drawn, nothing walks round her */
+  nurse: Nurse;
 }
 export interface Alert { kind: "squabble" | "riot"; x: number; y: number; ids: number[]; held: number; warn: number }
 export interface Grab { id: number; t: number }

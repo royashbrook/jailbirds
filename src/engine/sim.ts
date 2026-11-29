@@ -10,7 +10,7 @@
 import { roll } from "./rng.ts";
 import { collide, dist, inside, nav, near, route as navRoute, walls, WALL, type Nav } from "./geom.ts";
 import type {
-  Agent, AgentKind, Alert, AnyStation, BoostKind, Claim, Dirt, Fairy, Job, LevelDef, Mess, Mood, MountKind, PadDef, Pt, Rect, ReleaseDef, Stick, Took, World,
+  Agent, AgentKind, Alert, AnyStation, BoostKind, Claim, Dirt, Fairy, Grab, Job, LevelDef, Mess, Mood, MountKind, PadDef, Pt, Rect, ReleaseDef, Stick, Took, World,
 } from "./types.ts";
 
 export const DT = 1 / 60;
@@ -21,8 +21,7 @@ export const FOLLOW_GAP = 18;
 export const HELPER_LINE = 2;
 export const HELPER_CARRY = 4;
 export const CLEAN_TIME = 0.4;
-/** how long the player stands still by someone before they join the line, in seconds.
- * helpers still pick people up the moment they get there */
+/** how long the player, or a guard, stands still by someone before they join the line, in seconds */
 export const HOLD = 0.6;
 /** how much faster than their leader the player's followers catch up: each a little
  * different, by id and a slow swing over time, never down to the leader's own speed */
@@ -117,6 +116,7 @@ export function create(levels: LevelDef[], level = 0, seed = 1): World {
     carryMax: l.carry, lineMax: l.line, speed: l.speed, rank: 1, stars: 0, released: 0, settled: 0,
     alert: null, fightIn: l.fights.every, riotCalm: 0, sickIn: l.sick.every, boost: { x: 0, y: 0, here: false, t: l.boost.every }, boosted: 0,
     boostKind: "skates", mountKind: "skates", fairy: idleFairy(), picked: { n: 0, kind: "skates" }, took: noneTaken(), grab: null,
+    nurse: nurseHome(l),
   };
 }
 const noneTaken = (): Took => ({ n: 0, floor: 0, rank: 0, piles: {} });
@@ -225,15 +225,71 @@ function careSeat(w: World, l: LevelDef, a: Agent): { st: S<"facility">; seat: n
 /** how many care beds are open: none until the room is bought */
 const careBeds = (w: World, l: LevelDef) =>
   l.stations.reduce((n, st) => n + (isCare(st) ? (st as S<"facility">).seats.filter((s) => isOpen(w, s.locked)).length : 0), 0);
-/** where the nurse stands, once the room the nurse works in is open */
-export function nurseAt(w: World, l: LevelDef): Pt | null {
+/** the care station the nurse works at, once its room is open */
+function nurseRoom(w: World, l: LevelDef): S<"facility"> | null {
   for (const st of l.stations) {
     if (!isCare(st)) continue;
     const care = st as S<"facility">;
-    if (care.keeper && care.seats.length && isOpen(w, care.seats[0].locked)) return care.keeper;
+    if (care.keeper && care.seats.length && isOpen(w, care.seats[0].locked)) return care;
   }
   return null;
 }
+/** where the nurse is, once the room she works in is open */
+export function nurseAt(w: World, l: LevelDef): Pt | null {
+  return nurseRoom(w, l) ? { x: w.nurse.x, y: w.nurse.y } : null;
+}
+/** how fast the nurse walks between beds, and the seconds she spends treating each one */
+export const NURSE_SPEED = 80;
+export const TREAT = 1.2;
+/** the recovery work someone in a care bed cannot get below until the nurse has seen them: nobody walks
+ * out untreated. a full case is seen long before it gets this low */
+export const TREAT_LEFT = 1;
+/** someone in a care bed, settled in it, the nurse has not treated yet */
+const untreated = (l: LevelDef, a: Agent) => inCare(l, a) && !a.path.length && a.treat === undefined;
+/** where the nurse stands to treat someone: beside their bed, on the side toward the middle of the room */
+export function bedside(l: LevelDef, a: Agent): Pt | null {
+  const st = byId(l, a.station);
+  if (st?.kind !== "facility" || !st.zone || !st.seats[a.seat]) return null;
+  const seat = st.seats[a.seat].at, mid = st.zone.x + st.zone.w / 2;
+  return { x: seat.x + (seat.x < mid ? 22 : -22), y: seat.y + 6 };
+}
+/** what the nurse treats someone with: what the content gives for their trouble, or a bump's ice pack */
+export const cureOf = (l: LevelDef, a: Agent) => (a.sick && l.sick.cures?.[a.sick]) || "ice";
+/** the nurse's round: to the bed of whoever has lain there longest (`t`, seconds in the care bed; the lower
+ * id on a tie), a moment treating them, then the next, and back to her spot when nobody is waiting. she
+ * walks no route: the office is open floor and she never leaves it */
+function nursing(w: World, l: LevelDef) {
+  const care = nurseRoom(w, l);
+  if (!care?.keeper) return;
+  const n = w.nurse;
+  let p = n.patient >= 0 ? w.agents.find((a) => a.id === n.patient && untreated(l, a)) : undefined;
+  if (!p) {
+    n.patient = -1;
+    n.t = 0;
+    p = w.agents.filter((a) => untreated(l, a)).reduce<Agent | undefined>((m, a) => (!m || a.t > m.t || (a.t === m.t && a.id < m.id) ? a : m), undefined);
+    if (p) n.patient = p.id;
+  }
+  const to = (p && bedside(l, p)) || care.keeper;
+  const d = dist(n, to), s = NURSE_SPEED * DT;
+  if (d > s) {
+    n.x += ((to.x - n.x) / d) * s;
+    n.y += ((to.y - n.y) / d) * s;
+    return;
+  }
+  n.x = to.x;
+  n.y = to.y;
+  if (!p) return;
+  n.t += DT;
+  if (n.t < TREAT - 1e-9) return;
+  p.treat = 0;
+  n.patient = -1;
+  n.t = 0;
+}
+const nurseHome = (l: LevelDef) => {
+  const care = l.stations.find(isCare) as S<"facility"> | undefined;
+  const at = care?.keeper ?? l.start;
+  return { x: at.x, y: at.y, patient: -1, t: 0 };
+};
 /** a resident resting off a bump at home who may be led to care: its own allowance, apart from atEase,
  * so a bumped one is still in no incident and never let out */
 const careWaiting = (w: World, l: LevelDef, a: Agent) => a.state === "home" && resting(a) && a.rest >= SETTLE && !!careSeat(w, l, a);
@@ -350,6 +406,7 @@ function goHome(w: World, l: LevelDef, a: Agent) {
   a.leader = -1;
   a.station = "";
   a.seat = -1;
+  delete a.treat;
   a.path = route(w, l, a, h.seats[a.slot].at);
 }
 
@@ -492,10 +549,11 @@ export function step(w: World, levels: LevelDef[], stick: Stick) {
   // a hold needs the stick let go and the player not moving at all
   const still = len <= 0.05 && !p.moving;
   for (const a of w.agents.filter(isActor)) act(w, l, a, live, still);
-  // a helper who took the one being held this same step ends the hold now, not a step late
-  if (w.grab) {
-    const b = w.agents.find((x) => x.id === w.grab!.id);
-    if (!b || b.state === "follow") w.grab = null;
+  // someone else who took the one being held this same step ends the hold now, not a step late
+  for (const by of [w, ...w.agents.filter((a) => a.kind === "escort")]) {
+    if (!by.grab) continue;
+    const b = w.agents.find((x) => x.id === by.grab!.id);
+    if (!b || b.state === "follow") by.grab = null;
   }
 
   // only the player picks up coins, piles and boosts and pays pads (a calmer helps settle incidents, below).
@@ -508,13 +566,15 @@ export function step(w: World, levels: LevelDef[], stick: Stick) {
     w.took.floor += got;
     w.took.n++;
   }
-  for (const st of l.stations)
-    if ((st.kind === "checkin" || st.kind === "release" || st.kind === "safe") && (w.piles[st.id] ?? 0) > 0 && near(p, st.pileAt, PILE_R)) {
+  for (const st of l.stations) {
+    const at = pileAt(st);
+    if (at && (w.piles[st.id] ?? 0) > 0 && near(p, at, PILE_R)) {
       w.coins += w.piles[st.id];
       w.took.piles[st.id] = (w.took.piles[st.id] ?? 0) + w.piles[st.id];
       w.took.n++;
       w.piles[st.id] = 0;
     }
+  }
   // after the player, so a pile both reach in the same step is the player's
   collect(w, l);
   if (w.boost.here && near(p, w.boost, BOOST_R)) {
@@ -566,6 +626,7 @@ export function step(w: World, levels: LevelDef[], stick: Stick) {
 
   fights(w, l);
   sickness(w, l);
+  nursing(w, l);
 
   // followers walk the leader's trail, so they come through the same doors
   const staffSpeed = helperSpeed(w, l);
@@ -639,16 +700,12 @@ function act(w: World, l: LevelDef, a: Agent, live: Set<string>, still: boolean)
     line.push(b);
   };
 
-  // pick up whoever checked in, or residents waiting at their door to be led somewhere.
-  // a helper takes them all at once; the player stands still by them one at a time
+  // pick up whoever checked in, or residents waiting at their door to be led somewhere: the player and a
+  // guard alike stand still by them one at a time, the same hold, each its own
   if (leads) {
-    const can: Agent[] = [];
-    for (const b of w.agents) if (b.state === "ready" && near(b, a, PICKUP_RADIUS)) can.push(b);
-    for (const h of all(l, "house"))
-      if (isOpen(w, h.locked) && near(a, h.at, h.r))
-        for (const b of w.agents) if (b.house === h.id && waiting(w, l, b)) can.push(b);
+    const can = pickable(w, l, a);
     if (a.kind === "player") hold(w, can, still && line.length < cap, join);
-    else for (const b of can) join(b);
+    else hold(a, can, !a.moving && line.length < cap, join);
   }
 
   for (const st of l.stations) {
@@ -749,23 +806,35 @@ function act(w: World, l: LevelDef, a: Agent, live: Set<string>, still: boolean)
   }
 }
 
-/** the player's pickup: standing still by someone who may join fills a hold, and when it is full they
- * join. one at a time, the lowest id first, and the same one until they join or the hold breaks:
- * moving, a full line, or them no longer there to take ends it, and none of it goes to the next one */
-function hold(w: World, can: Agent[], ok: boolean, join: (b: Agent) => void) {
-  let b = w.grab ? can.find((x) => x.id === w.grab!.id) : undefined;
-  if (!ok || !b) w.grab = null;
+/** who an actor that leads could pick up from where it stands: checked in and in reach, or waiting at
+ * the door of a home it stands at */
+function pickable(w: World, l: LevelDef, a: Agent): Agent[] {
+  const can: Agent[] = [];
+  for (const b of w.agents) if (b.state === "ready" && near(b, a, PICKUP_RADIUS)) can.push(b);
+  for (const h of all(l, "house"))
+    if (isOpen(w, h.locked) && near(a, h.at, h.r))
+      for (const b of w.agents) if (b.house === h.id && waiting(w, l, b)) can.push(b);
+  return can;
+}
+
+/** the pickup, the player's (its hold kept on the world) or a guard's (kept on the guard): standing still
+ * by someone who may join fills a hold, and when it is full they join. one at a time, the lowest id
+ * first, and the same one until they join or the hold breaks: moving, a full line, or them no longer
+ * there to take ends it, and none of it goes to the next one */
+function hold(by: { grab?: Grab | null }, can: Agent[], ok: boolean, join: (b: Agent) => void) {
+  let b = by.grab ? can.find((x) => x.id === by.grab!.id) : undefined;
+  if (!ok || !b) by.grab = null;
   if (!ok) return;
   if (!b) {
     b = can.reduce<Agent | undefined>((m, x) => (!m || x.id < m.id ? x : m), undefined);
     if (!b) return;
-    w.grab = { id: b.id, t: 0 };
+    by.grab = { id: b.id, t: 0 };
   }
-  const g = w.grab!;
+  const g = by.grab!;
   g.t += DT;
   // a little slack so 36 steps of 1/60 make the 0.6, whatever the rounding
   if (g.t < HOLD - 1e-9) return;
-  w.grab = null;
+  by.grab = null;
   join(b);
 }
 
@@ -800,12 +869,14 @@ function buy(w: World, l: LevelDef, pad: PadDef) {
   // next level. this world, its money and everyone in it stay just as they are
 }
 
-/** a collector's pile: the fuller of the desks' piles, once it holds enough to be worth the walk */
+/** a collector's pile: the fullest of the piles stations pay into (never the safe's), once it holds
+ * enough to be worth the walk */
 function collectFrom(w: World, l: LevelDef) {
-  let best: S<"checkin"> | ReleaseDef | null = null;
-  for (const st of l.stations)
-    if ((st.kind === "checkin" || st.kind === "release") && (w.piles[st.id] ?? 0) >= COLLECT_MIN && (!best || w.piles[st.id] > w.piles[best.id]))
-      best = st;
+  let best: { id: string; pileAt: Pt } | null = null;
+  for (const st of l.stations) {
+    const at = st.kind === "safe" ? undefined : pileAt(st);
+    if (at && (w.piles[st.id] ?? 0) >= COLLECT_MIN && (!best || w.piles[st.id] > w.piles[best.id])) best = { id: st.id, pileAt: at };
+  }
   return best;
 }
 /** collectors at work: with empty hands, sweep up the pile they came for; with coins, put them in the safe */
@@ -1013,7 +1084,31 @@ function restless(w: World, l: LevelDef, a: Agent) {
   a.unrest = rise > 0 ? Math.min(1, a.unrest + rise * DT) : Math.max(0, a.unrest - U_CALM * DT);
 }
 
+/** a need there is somewhere to have met right now: an open seat at a station that meets it. one whose
+ * every seat is still shut (its room not bought yet) never runs down, so nobody wants what is not there */
+function needOpen(w: World, l: LevelDef, need: string) {
+  return l.stations.some((st) =>
+    (st.kind === "sink" || st.kind === "facility") && st.need === need && (st.kind !== "sink" || isOpen(w, st.locked)) &&
+    st.seats.some((s) => isOpen(w, s.locked)));
+}
+/** where a need with nowhere to go yet rests: full or nearly, a little different for each, so they do not
+ * all want it the same moment it opens */
+export const needRest = (id: number) => 1 - 0.4 * ((id * 0.6180339887) % 1);
+/** where coins from a station stack for the player to walk over, if it pays into a pile */
+export function pileAt(st: AnyStation): Pt | undefined {
+  if (st.kind === "checkin" || st.kind === "release" || st.kind === "safe") return st.pileAt;
+  if (st.kind === "facility" && st.pay) return st.pileAt;
+  return undefined;
+}
+
+/** out at a station where time served goes on, as at home: on the way there and at it */
+const outServing = (l: LevelDef, a: Agent) => {
+  const st = byId(l, a.station);
+  return st?.kind === "facility" && !!st.serves;
+};
+
 function residents(w: World, l: LevelDef) {
+  const open = new Set(l.needs.filter((n) => needOpen(w, l, n.id)).map((n) => n.id));
   for (const a of [...w.agents]) {
     if (a.kind !== "agent") continue;
     if (a.house) restless(w, l, a);
@@ -1043,7 +1138,7 @@ function residents(w: World, l: LevelDef) {
       a.served += DT * (h ? stationTier(w, h)?.servedRate ?? 1 : 1);
       a.rest += DT;
     } else if (a.state === "home") {
-      for (const n of l.needs) a.needs[n.id] = Math.max(0, a.needs[n.id] - DT / n.decay);
+      for (const n of l.needs) a.needs[n.id] = open.has(n.id) ? Math.max(0, (a.needs[n.id] ?? 1) - DT / n.decay) : needRest(a.id);
       const h = byId(l, a.house) as S<"house">;
       a.served += DT * (stationTier(w, h)?.servedRate ?? 1);
       a.rest += DT;
@@ -1057,7 +1152,7 @@ function residents(w: World, l: LevelDef) {
       }
       // what it can see to itself (a seat in its own home), it does
       for (const n of l.needs) {
-        if (n.escort || a.needs[n.id] >= l.threshold || a.state !== "home") continue;
+        if (n.escort || a.needs[n.id] >= l.threshold || a.state !== "home" || (n.shown && isDone(l, a))) continue;
         for (const st of l.stations) {
           if (st.kind !== "facility" || st.zone) continue;
           const seat = seatFor(w, st, n.id, a);
@@ -1068,6 +1163,7 @@ function residents(w: World, l: LevelDef) {
         }
       }
     } else if (a.state === "go") {
+      if (outServing(l, a)) a.served += DT;
       if (walkPath(a, AGENT_SPEED)) {
         a.state = "use";
         a.t = 0;
@@ -1077,8 +1173,13 @@ function residents(w: World, l: LevelDef) {
       const st = byId(l, a.station) as S<"sink"> | S<"facility">;
       if (isCare(st)) {
         // in a care seat: the recovery work that is left comes off faster than at home, needs wait,
-        // time served goes on. well again, back to the bed they kept
-        a.hurt = Math.max(0, a.hurt - CARE_RATE * DT);
+        // time served goes on. the last of it waits for the nurse to have treated them; then, sat up
+        // in bed and well again, back to the bed they kept
+        const floor = a.treat === undefined && nurseRoom(w, l) ? Math.min(a.hurt, TREAT_LEFT) : 0;
+        a.hurt = Math.max(floor, a.hurt - CARE_RATE * DT);
+        if (a.treat !== undefined) a.treat += DT;
+        // how long they have lain here, so the nurse sees whoever has waited longest first
+        a.t += DT;
         a.served += DT;
         if (a.hurt <= 0) {
           delete a.sick;
@@ -1086,6 +1187,7 @@ function residents(w: World, l: LevelDef) {
         }
         continue;
       }
+      if (outServing(l, a)) a.served += DT;
       // at a sink, wait for an item, then use it
       if (st.kind === "sink" && !a.carry) {
         if ((w.stock[st.id] ?? 0) > 0) {
@@ -1108,6 +1210,9 @@ function residents(w: World, l: LevelDef) {
             w.messes.push({ id: w.nextId++, kind: st.mess, x: at.x, y: at.y, station: st.id, seat: a.seat, clean: 0 });
           }
         }
+        // a station that pays puts it on its pile, and one that soothes sends them home happier
+        if (st.kind === "facility" && st.pay && st.pileAt) w.piles[st.id] = (w.piles[st.id] ?? 0) + st.pay;
+        if (st.kind === "facility" && st.soothe) a.unrest = Math.max(0, a.unrest - st.soothe);
         goHome(w, l, a);
       }
     }
@@ -1144,7 +1249,12 @@ function helpers(w: World, l: LevelDef) {
       const desk = all(l, "checkin")[0];
       if (desk) goal = desk.at;
     } else if (h.kind === "escort") {
-      goal = escortGoal(w, l, h, claimed) ?? goal;
+      // someone to pick up right here and room in its line: it stands still for the hold, as the player
+      // does, and nobody else goes for them
+      const mark = (b: Agent) => (b.state === "ready" ? `a${b.id}` : `h${b.house}`);
+      const here = followers(w, h).length < HELPER_LINE ? pickable(w, l, h).filter((b) => b.id === h.grab?.id || !claimed.has(mark(b))) : [];
+      for (const b of here) claimed.add(mark(b));
+      goal = here.length ? { x: h.x, y: h.y } : escortGoal(w, l, h, claimed) ?? goal;
     } else if (h.kind === "collector") {
       // coins in hand go to the safe before any more are fetched; never from the safe, never off the floor
       const safe = all(l, "safe")[0];
@@ -1281,6 +1391,12 @@ export function restore(raw: string | null, levels: LevelDef[]): World | null {
     back.fairy = fairyFrom(got.fairy, new Set(spots.map((s) => s.key)));
     clogOldMesses(back, spots);
     for (const a of back.agents) {
+      // a need the save has no number for (one added since) starts full: one with nowhere to go yet is
+      // held where it rests, and one that is open runs down from there
+      if (a.kind === "agent") {
+        if (!a.needs || typeof a.needs !== "object") a.needs = {};
+        for (const n of l.needs) if (!num(a.needs[n.id])) a.needs[n.id] = 1;
+      }
       const u = (a as Partial<Record<"unrest", unknown>>).unrest;
       a.unrest = typeof u === "number" && Number.isFinite(u) ? Math.min(1, Math.max(0, u)) : 0;
       // saves from before riots are well
@@ -1290,6 +1406,10 @@ export function restore(raw: string | null, levels: LevelDef[]): World | null {
       const ill = (a as Partial<Record<"sick", unknown>>).sick;
       if (typeof ill === "string" && l.sick.kinds.includes(ill) && a.hurt > 0 && careBeds(back, l) > 0 && hasBed(l, a)) a.sick = ill;
       else delete a.sick;
+      // treated by the nurse: kept only on someone in a care bed, and only a sane time since
+      const seen = (a as Partial<Record<"treat", unknown>>).treat;
+      if (num(seen) && seen >= 0 && a.state === "use" && isCare(byId(l, a.station))) a.treat = seen;
+      else delete a.treat;
     }
     const calm = (w as Partial<Record<"riotCalm", unknown>>).riotCalm;
     back.riotCalm = num(calm) ? clamp(calm, 0, l.riot.calm) : 0;
@@ -1297,11 +1417,21 @@ export function restore(raw: string | null, levels: LevelDef[]): World | null {
     back.sickIn = num(due) ? clamp(due, 0, l.sick.every * 1.3) : l.sick.every;
     back.alert = alertFrom(back, l);
     looseEnds(back, l);
+    unstick(back, l);
     const pk = got.picked as { n?: unknown; kind?: unknown } | null | undefined;
     back.picked = { n: typeof pk?.n === "number" && Number.isFinite(pk.n) && pk.n >= 0 ? pk.n : 0, kind: kind(pk?.kind) };
     back.took = tookFrom((w as Partial<Record<"took", unknown>>).took);
-    // a hold half done when the game was put away starts over: nobody joins off a stale timer
+    // the nurse where she was in her office, or at her spot on a save from before she walked. whoever
+    // she was treating she starts over with: a treatment is only a moment
+    // anywhere outside her office, she is back at her spot: she walks no route, so she never crosses a wall
+    const nz = (w as Partial<Record<"nurse", unknown>>).nurse as Partial<Record<"x" | "y", unknown>> | null | undefined;
+    const home = nurseHome(l), office = l.rooms.find((r) => inside(home, r.rect))?.rect;
+    const at = nz && typeof nz === "object" && num(nz.x) && num(nz.y) ? { x: nz.x, y: nz.y } : null;
+    back.nurse = at && office && inside(at, office, -(WALL / 2 + BODY)) ? { ...at, patient: -1, t: 0 } : home;
+    // a hold half done when the game was put away starts over, the player's and every guard's: nobody
+    // joins off a stale timer
     back.grab = null;
+    for (const a of back.agents) delete a.grab;
     // a collector's coins are put in the safe on the way back in, so a reload never loses or doubles them
     const safe = all(levels[w.level], "safe")[0];
     for (const a of back.agents) {
@@ -1313,6 +1443,39 @@ export function restore(raw: string | null, levels: LevelDef[]): World | null {
     return back;
   } catch {
     return null;
+  }
+}
+/** anyone saved where nobody can be now goes somewhere open, keeping all they have: inside a room that is
+ * shut (one laid since on floor that was open, like the gym on the yard, and not bought), or in a wall.
+ * the player stands at the start, staff at their home spot, a resident back in its own bed (or at the
+ * desk, with none). the player is checked with its body against the walls it bumps into */
+function unstick(w: World, l: LevelDef) {
+  const shut = l.rooms.filter((r) => !isOpen(w, r.locked));
+  const solid = (a: Agent) => walls(l, (r) => isOpen(w, r.locked), a.kind === "agent");
+  for (const a of w.agents) {
+    const ws = solid(a);
+    const gap = (r: Rect) => Math.hypot(Math.max(r.x - a.x, 0, a.x - (r.x + r.w)), Math.max(r.y - a.y, 0, a.y - (r.y + r.h)));
+    const stuck = shut.some((r) => inside(a, r.rect)) || ws.some((r) => (a.kind === "player" ? gap(r) < BODY - 0.5 : inside(a, r)));
+    if (!stuck) continue;
+    a.path = [];
+    a.trail = [];
+    if (a.kind === "player" || a.kind !== "agent") {
+      const to = a.kind === "player" ? l.start : l.helperHome;
+      a.x = to.x;
+      a.y = to.y;
+      continue;
+    }
+    const h = byId(l, a.house);
+    if (h?.kind === "house" && h.seats[a.slot]) {
+      const bed = h.seats[a.slot].at;
+      a.x = bed.x;
+      a.y = bed.y;
+      goHome(w, l, a);
+      continue;
+    }
+    const desk = all(l, "checkin")[0];
+    const spot = desk?.out[0] ?? l.start;
+    Object.assign(a, { x: spot.x, y: spot.y, state: "ready", house: "", slot: -1, leader: -1, station: "", seat: -1 });
   }
 }
 /** the saved incident. one from before riots is a squabble, as it was. a riot keeps its time, hold and

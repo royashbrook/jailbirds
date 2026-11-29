@@ -13,10 +13,15 @@ import {
   type Material,
 } from "three";
 import { WALL, walls } from "../engine/geom.ts";
-import { CLEAN_TIME, DIRT_MAX, dirtSpots, inCare, isDone, isOpen, mood, nurseAt, padVisible, resting, STAMP_AT, STAMP_HOLD, stampAt, stamped } from "../engine/sim.ts";
+import {
+  bedside, CLEAN_TIME, cureOf, DIRT_MAX, dirtSpots, inCare, isDone, isOpen, mood, nurseAt, padVisible, pileAt, resting, STAMP_AT, STAMP_HOLD, stampAt,
+  stamped,
+} from "../engine/sim.ts";
 import type { Agent, AnyStation, Coin, LevelDef, Mood, Rect, RoomDef, World } from "../engine/types.ts";
 import type { Action, Palette, Part, Pose, Skin } from "../skins/types.ts";
-import { buildScene, CARE_BED_SHAPE, HOME_BED_SHAPE, PAPER_TOP, rubbleStones, STAMP_PAD, stoneColour, stoneGeometry, type Built } from "./scene.ts";
+import {
+  BAG_AT, buildScene, CARE_BED_SHAPE, HOME_BED_SHAPE, PAPER_TOP, rubbleStones, STAMP_PAD, stoneColour, stoneGeometry, type Built,
+} from "./scene.ts";
 import type { CameraSettings } from "./camera.ts";
 
 /** where everyone stood one step ago, by id */
@@ -70,7 +75,17 @@ export function sway(id: number, t: number, x: number, y: number, heading: numbe
  * its feet go that far down the bed from the pillow and it is lifted onto the sheet. drawing only: the
  * seat in the sim does not move. home bunks use the same alignment, with their own mattress height */
 export const REST_HEAD = 26.08, REST_UNDER = 4.8;
+/** sat up in a care bed: the seat's hips this far down the bed from the pillow, and lowered this much so the
+ * legs, out along the bed, lie on its sheet */
+export const SIT_BACK = 7, SIT_UNDER = 5;
 export function restIn(l: LevelDef, a: Agent, action: Action): { x: number; z: number; heading: number; up: number } | null {
+  // treated by the nurse: sat up in the care bed, back to the pillow, legs along the sheet
+  if (action === "sit" && inCare(l, a)) {
+    const st = l.stations.find((s) => s.id === a.station);
+    const seat = st?.kind === "facility" ? st.seats[a.seat] : undefined;
+    if (!seat) return null;
+    return { x: seat.at.x, z: seat.at.y + CARE_BED_SHAPE.pillow + SIT_BACK, heading: 0, up: CARE_BED_SHAPE.sheetTop - SIT_UNDER };
+  }
   if (action !== "sleep") return null;
   if (a.state === "home") {
     const home = l.stations.find(s => s.id === a.house);
@@ -86,17 +101,42 @@ export function restIn(l: LevelDef, a: Agent, action: Action): { x: number; z: n
   return { x: seat.at.x, z: seat.at.y + CARE_BED_SHAPE.pillow + REST_HEAD, heading: 0, up: CARE_BED_SHAPE.sheetTop - REST_UNDER + 0.6 };
 }
 
+/** what is done at each kind of gym seat, by its look */
+export const GYM_MOVES: Record<string, Action> = { treadmill: "run", barbell: "lift", bag: "punch" };
+/** which way someone working out faces, and how far up they stand: side on along a treadmill, on its belt,
+ * side on to the bag, and facing out of the room with the barbell. null for anyone else */
+export function gymStance(action: Action): { heading: number; up: number } | null {
+  if (action === "run") return { heading: Math.PI / 2, up: 3 };
+  if (action === "punch") return { heading: Math.PI / 2, up: 0 };
+  if (action === "lift") return { heading: 0, up: 0 };
+  return null;
+}
+
+/** what the nurse is doing, read off the sim: walking to a bed or back to her spot, or at a bedside
+ * treating, with what (a word the skin draws) and the bed she faces */
+export function nurseDoing(w: World, l: LevelDef): { walking: boolean; tool: string; face: { x: number; y: number } | null } {
+  const n = w.nurse, care = l.stations.find((s) => s.kind === "facility" && !!s.keeper && !!s.zone);
+  const p = n.patient >= 0 ? w.agents.find((a) => a.id === n.patient) : undefined;
+  const spot = (p && bedside(l, p)) || (care?.kind === "facility" ? care.keeper : undefined);
+  const walking = !!spot && Math.hypot(spot.x - n.x, spot.y - n.y) > 0.5;
+  if (!p || walking) return { walking, tool: "", face: null };
+  const st = l.stations.find((s) => s.id === p.station);
+  return { walking, tool: cureOf(l, p), face: st?.kind === "facility" ? st.seats[p.seat]?.at ?? null : null };
+}
+
 /** what a character is doing, for the skin to pose. only someone ok sleeps */
 export function actionOf(w: World, l: LevelDef, a: Agent): Action {
   if (a.state === "fight") return "fight";
   // a riot's crowd walks to the corridor, then squares up where each actually stands
   if (a.state === "riot") return a.moving ? "walk" : "fight";
-  // resting off a bump, in bed at home or in a care bed
-  if ((a.state === "home" && resting(a)) || inCare(l, a)) return "sleep";
+  // in a care bed: lying down until the nurse has treated them, then sat up until they are well
+  if (inCare(l, a)) return a.treat === undefined ? "sleep" : "sit";
+  // resting off a bump, in bed at home
+  if (a.state === "home" && resting(a)) return "sleep";
   if (a.state === "use") {
     const st = l.stations.find((s) => s.id === a.station);
     if (st?.kind === "sink") return a.carry ? "eat" : "sit";
-    if (st?.kind === "facility") return st.zone ? "wash" : "sit";
+    if (st?.kind === "facility") return st.zone ? "wash" : GYM_MOVES[st.seats[a.seat]?.look ?? ""] ?? "sit";
   }
   if (a.moving) return "walk";
   if (a.kind === "agent" && a.state === "home" && a.rest > 3 && mood(l, a) === "ok" && !isDone(l, a)) return "sleep";
@@ -221,6 +261,8 @@ const MAX_FLY = 48;
 const MAX_MESS = 40;
 const MAX_BAGS = 8;
 const BAG = "#c8a165";
+const MAX_PUNCH_BAGS = 8;
+const PUNCH_BAG = "#e5484d";
 /** the little grey cloud over someone upset */
 const CLOUD = "#9ea4ad";
 /** where the lumps of a clogged toilet sit, from the toilet, for each level past the first: out on the
@@ -291,6 +333,9 @@ export function createView(canvas: HTMLCanvasElement, skin: Skin) {
   const bags = pool(new SphereGeometry(4, 12, 10), MAX_BAGS);
   // three puffs of grey cloud over each upset head
   const puffs = pool(new SphereGeometry(1, 10, 8), MAX_CHARS * 3);
+  // the gym's punching bags, hung from their stands, swinging while someone punches
+  const punchBags = pool(new CylinderGeometry(BAG_AT.r, BAG_AT.r, BAG_AT.h, 14), MAX_PUNCH_BAGS);
+  let bagsDrawn = 0, bagsSwinging = 0;
   // a cell just cleared: its stones tumbling away and a puff of dust, or with less motion a soft glow
   // on its floor. made once, drawn only while a clearing lasts
   const rocks = pool(stoneGeometry(), MAX_ROCKS, new MeshLambertMaterial({ flatShading: true }));
@@ -348,6 +393,9 @@ export function createView(canvas: HTMLCanvasElement, skin: Skin) {
   const headings = new Map<number, number>();
   let camReady = false;
   let nurseDrawn = false;
+  // the nurse as last drawn: where, how far she has walked and which way she faces, and what she was doing
+  let nursePast: { x: number; y: number } | null = null, nurseWalk = 0, nurseHeading = 0;
+  const nurseNow = { x: 0, y: 0, action: "", tool: "" };
   let cssW = 1, cssH = 1;
 
   // coins that were on the floor last frame, to fly the picked ones to the warden. what he picked up
@@ -619,6 +667,9 @@ export function createView(canvas: HTMLCanvasElement, skin: Skin) {
         heading += d * Math.min(1, dt * 14 * (own?.turn ?? 1));
       }
       if (action === "sleep") heading = Math.PI;
+      // working out: faced to the kit, and up on a treadmill's belt
+      const stance = gymStance(action);
+      if (stance) heading = stance.heading;
       // in a care bed: laid along it, head on its pillow, on top of its sheet
       const rest = restIn(l, a, action);
       if (rest) (x = rest.x), (z = rest.z), (heading = rest.heading);
@@ -654,7 +705,7 @@ export function createView(canvas: HTMLCanvasElement, skin: Skin) {
       const r = skin.model.root(pose);
       e.set(r.pitch, heading, 0, "YXZ");
       q.setFromEuler(e);
-      v.set(x, r.lift + up + (rest?.up ?? 0), z);
+      v.set(x, r.lift + up + (rest?.up ?? 0) + (stance?.up ?? 0), z);
       root.compose(v, q, one);
       skin.model.pose(pose, put);
       if (!mounted) blob(x, z, action === "sleep" ? 9 : 8);
@@ -689,26 +740,46 @@ export function createView(canvas: HTMLCanvasElement, skin: Skin) {
           coin(x + Math.cos(heading) * (9 + (k ? 1.5 : -1)), 9.5 * s, z - Math.sin(heading) * (9 + (k ? 1.5 : -1)), heading + (k ? 0.5 : -0.3), 0.7, 1.2, k);
       }
     }
-    // the nurse stands between the beds, facing the room. drawn only: nobody in the sim walks round her
+    // the nurse walks her round between the beds: to whoever is waiting, a moment treating them with what
+    // they need, then back to her spot, turned to face out. drawn only: nobody in the sim walks round her
     const nurse = nurseAt(w, l);
     nurseDrawn = !!nurse;
+    nurseNow.action = "";
+    nurseNow.tool = "";
     if (nurse) {
+      const doing = nurseDoing(w, l);
+      const moved = nursePast ? Math.hypot(nurse.x - nursePast.x, nurse.y - nursePast.y) : 0;
+      nurseWalk += moved;
+      let want = nurseHeading;
+      if (doing.walking && moved > 0.01 && nursePast) want = Math.atan2(nurse.x - nursePast.x, nurse.y - nursePast.y);
+      else if (doing.face) want = Math.atan2(doing.face.x - nurse.x, doing.face.y - nurse.y);
+      else if (!doing.walking) want = 0;
+      let d = want - nurseHeading;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      nurseHeading += d * Math.min(1, dt * 12);
+      nursePast = { x: nurse.x, y: nurse.y };
       pose.kind = "nurse";
-      pose.action = "stand";
-      pose.walk = 0;
+      pose.action = doing.walking ? "walk" : doing.tool ? "treat" : "stand";
+      pose.walk = nurseWalk;
       pose.t = t;
       pose.look = 0;
       pose.uniform = false;
       pose.carry = 0;
       pose.mood = "ok";
+      pose.hold = doing.tool;
       const r = skin.model.root(pose);
-      e.set(r.pitch, 0, 0, "YXZ");
+      e.set(r.pitch, nurseHeading, 0, "YXZ");
       q.setFromEuler(e);
       v.set(nurse.x, r.lift, nurse.y);
       root.compose(v, q, one);
       skin.model.pose(pose, put);
+      pose.hold = "";
       blob(nurse.x, nurse.y, 8);
-    }
+      nurseNow.x = nurse.x;
+      nurseNow.y = nurse.y;
+      nurseNow.action = pose.action;
+      nurseNow.tool = doing.tool;
+    } else nursePast = null;
     for (const p of partList) {
       p.mesh.count = p.used;
       p.mesh.instanceMatrix.needsUpdate = true;
@@ -732,16 +803,18 @@ export function createView(canvas: HTMLCanvasElement, skin: Skin) {
     if (lastFloor >= 0 && w.took.floor > lastFloor) for (const c of prevFloor) if (!nowFloor.has(c)) launch(c.x, c.y);
     [prevFloor, nowFloor] = [nowFloor, prevFloor];
     for (const s of l.stations) {
-      if (s.kind !== "checkin" && s.kind !== "release" && s.kind !== "safe") continue;
+      // the desks', the safe's, and any other station's that pays, like the gym's by its door
+      const at = pileAt(s);
+      if (!at) continue;
       const n = w.piles[s.id] ?? 0, took = w.took.piles[s.id] ?? 0, was = lastTook.get(s.id) ?? took;
-      if (lastFloor >= 0 && took > was) for (let k = 0; k < Math.min(8, took - was); k++) launch(s.pileAt.x + (k % 3) * 4 - 4, s.pileAt.y);
+      if (lastFloor >= 0 && took > was) for (let k = 0; k < Math.min(8, took - was); k++) launch(at.x + (k % 3) * 4 - 4, at.y);
       lastTook.set(s.id, took);
       // the safe's money sits on top of it, the desks' on the floor: two neat piles of bills,
       // flat, each one turned a hair so the pile does not look like one block
       const up = s.kind === "safe" ? SAFE_TOP : 0;
       for (let k = 0; k < Math.min(14, Math.ceil(n / 2)); k++) {
         const layer = Math.floor(k / 2);
-        coin(s.pileAt.x + (k % 2 ? 5.5 : -5.5), up + 0.3 + layer * 0.75, s.pileAt.y, ((layer % 3) - 1) * 0.07, 1, 0, layer & 1);
+        coin(at.x + (k % 2 ? 5.5 : -5.5), up + 0.3 + layer * 0.75, at.y, ((layer % 3) - 1) * 0.07, 1, 0, layer & 1);
       }
     }
     lastFloor = w.took.floor;
@@ -783,6 +856,27 @@ export function createView(canvas: HTMLCanvasElement, skin: Skin) {
         lump(sx, r * 1.1, sz, r * 0.6, 0.8);
       }
     }
+
+    // a punching bag at each open bag seat in the gym, knocked about while someone is at it
+    let kn = 0, swung = 0;
+    for (const s of l.stations) {
+      if (s.kind !== "facility" || s.look !== "gym") continue;
+      s.seats.forEach((seat, i) => {
+        if (seat.look !== "bag" || !isOpen(w, seat.locked) || kn >= MAX_PUNCH_BAGS) return;
+        const hit = w.agents.some((a) => a.state === "use" && a.station === s.id && a.seat === i);
+        const swing = hit ? 0.25 * (0.5 + 0.5 * Math.sin(t * 8)) : 0;
+        if (hit) swung++;
+        dummy.position.set(seat.at.x + BAG_AT.dx + Math.sin(swing) * BAG_AT.drop, BAG_AT.pivot - Math.cos(swing) * BAG_AT.drop, seat.at.y);
+        dummy.rotation.set(0, 0, swing);
+        dummy.scale.copy(one);
+        dummy.updateMatrix();
+        punchBags.setMatrixAt(kn, dummy.matrix);
+        punchBags.setColorAt(kn++, tint.set(PUNCH_BAG));
+      });
+    }
+    finish(punchBags, kn);
+    bagsDrawn = kn;
+    bagsSwinging = swung;
 
     // the bus, the skates, the rainbow
     const spawn = l.stations.find((s) => s.kind === "spawn") as S<"spawn"> | undefined;
@@ -896,6 +990,7 @@ export function createView(canvas: HTMLCanvasElement, skin: Skin) {
       lastFloor = -1;
       fly.fill(0);
       stampDrawn = stampLatch();
+      nursePast = null;
       // nothing being cleared carries over, and the still parts are drawn afresh for this world, its
       // open cells taken as they are: a bought cell never shows being cleared twice
       reveals.length = 0;
@@ -908,7 +1003,9 @@ export function createView(canvas: HTMLCanvasElement, skin: Skin) {
       eye: camera.position.toArray(), target: look.toArray(),
       stamp: { x: stamp.stamp.position.x, y: stamp.stamp.position.y, sheet: stamp.sheet.visible, mark: stamp.mark.visible },
       care: built?.care ?? 0,
+      gym: { pieces: built?.gym ?? 0, bags: bagsDrawn, swinging: bagsSwinging },
       nurse: nurseDrawn,
+      nurseNow: { ...nurseNow },
       tiers: built?.tiers ?? 0,
       training: built?.training ?? 0,
       rubble: {

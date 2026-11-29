@@ -12,26 +12,43 @@ const cellMid = (i: number) => cellX(i) + 39;
 const CELL_Y = 28;
 const grow = (r: Rect, by: number): Rect => ({ x: r.x - by, y: r.y - by, w: r.w + by * 2, h: r.h + by * 2 });
 const cellLock = (i: number) => (i >= 2 ? `cell${i + 1}` : undefined);
+/** the gym's walls: in the yard east of the cells, a corridor's width clear of them and of the nurse */
+const GYM: Rect = { x: 780, y: 20, w: 160, h: 190 };
+/** what there is to do in the gym, row by row: a treadmill, a barbell and a punching bag in each. the
+ * front row comes with the room, the back one with more kit */
+const GYM_KIT = ["treadmill", "barbell", "bag"] as const;
 
 function jail(n: number, name: string, scale: number, next?: string): LevelDef {
   const cost = (c: number) => Math.round(c * scale);
   const rooms: RoomDef[] = [
-    { id: "block", look: "block", rect: { x: 20, y: 20, w: 680, h: 250 }, doors: [{ side: "s", at: 300, width: 80 }], label: "cells" },
+    // the east door opens the cells' own corridor straight onto the yard by the nurse
+    {
+      id: "block", look: "block", rect: { x: 20, y: 20, w: 680, h: 250 }, doors: [{ side: "s", at: 300, width: 80 }, { side: "e", at: 140, width: 100 }],
+      label: "cells",
+    },
     ...Array.from({ length: CELLS }, (_, i): RoomDef => ({
       id: `c${i}`, look: "cell", rect: { x: cellX(i), y: CELL_Y, w: 78, h: 118 }, doors: [{ side: "s", at: 17, width: 44 }], locked: cellLock(i),
     })),
     { id: "canteen", look: "canteen", rect: { x: 20, y: 310, w: 260, h: 210 }, doors: [{ side: "e", at: 70, width: 70 }], label: "canteen" },
     { id: "kitchen", look: "kitchen", rect: { x: 320, y: 310, w: 150, h: 150 }, doors: [{ side: "w", at: 60, width: 60 }], label: "kitchen" },
-    { id: "showers", look: "washroom", rect: { x: 500, y: 310, w: 200, h: 330 }, doors: [{ side: "w", at: 120, width: 70 }], label: "showers" },
+    // 20 shorter than it was, so the way between it and the release office is as wide as a door
+    { id: "showers", look: "washroom", rect: { x: 500, y: 310, w: 200, h: 310 }, doors: [{ side: "w", at: 120, width: 70 }], label: "showers" },
     {
+      // the east door lets a line out past the desk without the narrow way under the canteen
       id: "intake", look: "intake", rect: { x: 20, y: 560, w: 240, h: 200 },
-      doors: [{ side: "n", at: 90, width: 60 }, { side: "s", at: 90, width: 60 }], label: "intake", labelAt: { x: 218, y: 736 },
+      doors: [{ side: "n", at: 90, width: 60 }, { side: "s", at: 90, width: 60 }, { side: "e", at: 110, width: 80 }], label: "intake", labelAt: { x: 218, y: 736 },
     },
     {
       id: "release", look: "release", rect: { x: 500, y: 680, w: 200, h: 120 },
       doors: [{ side: "w", at: 30, width: 60 }, { side: "s", at: 70, width: 60 }], label: "release",
     },
-    { id: "hospital", look: "care", rect: { x: 760, y: 310, w: 180, h: 210 }, doors: [{ side: "w", at: 70, width: 60 }], locked: "hospital", label: "nurse" },
+    // the gym, up in the yard the cells open on: people walk over on their own to work out
+    { id: "gym", look: "gym", rect: GYM, doors: [{ side: "s", at: 20, width: 70 }], locked: "gym", label: "gym" },
+    // a second, wider door on the north side, onto the yard the cells open on
+    {
+      id: "hospital", look: "care", rect: { x: 760, y: 310, w: 180, h: 210 }, doors: [{ side: "w", at: 70, width: 60 }, { side: "n", at: 50, width: 80 }],
+      locked: "hospital", label: "nurse",
+    },
   ];
   const table = (i: number): AnyStation => {
     const prop = { x: 60, y: 350 + i * 100, w: 150, h: 34 };
@@ -68,7 +85,7 @@ function jail(n: number, name: string, scale: number, next?: string): LevelDef {
     table(1),
     {
       id: "showers", kind: "facility", look: "shower", need: "wash", use: 2.5, mess: "puddle", messChance: 0.4,
-      zone: { x: 500, y: 310, w: 200, h: 330 },
+      zone: { x: 500, y: 310, w: 200, h: 310 },
       tiers: [{ pad: "wash2", use: 2 }, { pad: "wash3", use: 1.5 }],
       seats: [0, 1, 2].map((i) => ({ at: { x: 545 + i * 60, y: 600 }, messAt: { x: 545 + i * 60, y: 556 }, locked: i ? `shower${i + 1}` : undefined })),
     },
@@ -79,8 +96,20 @@ function jail(n: number, name: string, scale: number, next?: string): LevelDef {
     // the commissary safe outside intake: the collector puts the desks' coins in, the player takes them out
     { id: "safe", kind: "safe", at: { x: 250, y: 785 }, r: 26, pileAt: { x: 220, y: 785 } },
     {
+      // nobody leads anyone here: wanting a workout, they walk over themselves, run, lift or punch a while,
+      // and go home happier. each workout pays into the pile by the door
+      id: "gym", kind: "facility", look: "gym", need: "workout", use: 4, mess: "puddle", messChance: 0, pay: 2, soothe: 0.25, serves: true,
+      pileAt: { x: 915, y: 238 },
+      tiers: [{ pad: "gymfast", use: 3 }, { pad: "gymfast2", use: 2 }],
+      seats: [140, 65].flatMap((y, row) => GYM_KIT.map((look, k) => ({
+        at: { x: GYM.x + 30 + k * 48, y }, look, locked: row ? "gymkit" : "gym",
+      }))),
+    },
+    {
       id: "hospital", kind: "facility", look: "care", need: "care", use: 8, mess: "puddle", messChance: 0,
-      zone: { x: 770, y: 375, w: 160, h: 70 }, keeper: { x: 850, y: 366 },
+      // the nurse waits by her cabinet at the south wall, out of the way in from the north door, and walks
+      // to each bed to treat whoever is in it
+      zone: { x: 770, y: 375, w: 160, h: 70 }, keeper: { x: 850, y: 488 },
       seats: [
         { at: { x: 805, y: 355 }, locked: "hospital", look: "bed" },
         { at: { x: 895, y: 355 }, locked: "hospital", look: "bed" },
@@ -115,6 +144,11 @@ function jail(n: number, name: string, scale: number, next?: string): LevelDef {
     { id: "collector", cost: cost(100), at: { x: 420, y: 490 }, rank: 5, unlock: { helper: "collector" }, label: "hire a collector" },
     { id: "hospital", cost: cost(80), at: { x: 850, y: 560 }, rank: 3, after: "cell4", unlock: { room: "hospital" }, label: "nurse's office" },
     { id: "carebeds", cost: cost(100), at: { x: 850, y: 560 }, rank: 5, after: "hospital", unlock: {}, label: "more nurse beds" },
+    // the gym and what goes in it, on the yard's west side, clear of the way from the cells to the nurse
+    { id: "gym", cost: cost(70), at: { x: 740, y: 70 }, rank: 3, unlock: { room: "gym" }, label: "gym" },
+    { id: "gymkit", cost: cost(90), at: { x: 740, y: 70 }, rank: 4, after: "gym", unlock: {}, label: "more gym kit" },
+    { id: "gymfast", cost: cost(100), at: { x: 740, y: 135 }, rank: 5, after: "gym", unlock: {}, label: "workouts: 3s" },
+    { id: "gymfast2", cost: cost(180), at: { x: 740, y: 135 }, rank: 7, after: "gymfast", unlock: {}, label: "workouts: 2s" },
     // one riot guard: walks to a squabble or a riot and calms it, so the player need not
     { id: "riotguard", cost: cost(150), at: { x: 850, y: 625 }, rank: 5, after: "hospital", unlock: { helper: "calmer" }, label: "hire a riot guard" },
   ];
@@ -145,6 +179,9 @@ function jail(n: number, name: string, scale: number, next?: string): LevelDef {
       { id: "food", decay: 60, start: 0.5, escort: true },
       { id: "wash", decay: 90, start: 0.9, escort: true },
       { id: "toilet", decay: 50, start: 0.8, escort: false },
+      // they see to it themselves, with a bubble so she can watch them go. it never runs down before
+      // the gym is bought (the engine holds a need whose every seat is shut)
+      { id: "workout", decay: 120, start: 0.8, escort: false, shown: true },
     ],
     start: { x: 330, y: 540 }, helperHome: { x: 380, y: 540 }, threshold: 0.35, serve: 75,
     rankStars: [2, 3, 3, 5, 7, 10], rankReward: 10, speed: 95, line: 2, carry: 3, looks: 6,
@@ -163,7 +200,8 @@ function jail(n: number, name: string, scale: number, next?: string): LevelDef {
     // starting picks, not measured balance: the corridor below the cells is where they gather
     riot: { rank: 3, min: 3, max: 4, warn: 5, hold: 3, calm: 30, bump: 20, at: { x: 360, y: 210 } },
     // a starting pick, not measured balance
-    sick: { every: 50, kinds: ["tummy", "cold", "toe"] },
+    // and what the nurse treats each with: a shot for a cold, medicine for a tummy ache, a bandage for a toe
+    sick: { every: 50, kinds: ["tummy", "cold", "toe"], cures: { cold: "shot", tummy: "medicine", toe: "bandage" } },
   };
 }
 
@@ -179,8 +217,12 @@ export const MAP: Place[] = [
   { id: "jail4", name: "island bay", later: true },
 ];
 
-/** the little words that pop up in the world */
-export const WORDS = { full: "max!", noBed: "no beds!" };
+/** the little words that pop up in the world. `cure` is what someone says as the nurse treats them, by what
+ * she treats them with: gentle and silly, never scary */
+export const WORDS = {
+  full: "max!", noBed: "no beds!",
+  cure: { shot: "so brave!", medicine: "yum, cherry!", bandage: "all wrapped!", ice: "ahh, cool!" } as Record<string, string>,
+};
 /** what pops up when a floor surprise is picked up */
 export const PICKED = { skates: "skates! zoom!", unicorn: "unicorn ride!", fairy: "here comes the fairy!" } as const;
 

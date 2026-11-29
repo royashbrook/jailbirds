@@ -2,10 +2,11 @@
 // need bubbles, price tags, "full!", "no beds!", the squabble burst, the arrow
 // to trouble at the screen's edge, the "+3" that floats up when coins or a star
 // come in, the ring where a pad was bought, the ring that fills over someone the
-// warden stands still by, and the thumb stick. every element is made
+// warden or a guard stands still by, what a patient says as the nurse treats them,
+// and the thumb stick. every element is made
 // once and reused; a frame only moves them and changes text that changed.
-import { followers, HOLD, isDone, noBed, padVisible, SETTLE, wants } from "../engine/sim.ts";
-import type { AnyStation, LevelDef, World } from "../engine/types.ts";
+import { cureOf, followers, HOLD, inCare, isDone, noBed, padVisible, SETTLE, wants } from "../engine/sim.ts";
+import type { Agent, AnyStation, LevelDef, World } from "../engine/types.ts";
 import type { Skin } from "../skins/types.ts";
 import type { ScreenPoint } from "./view.ts";
 
@@ -38,6 +39,19 @@ interface Slot { el: HTMLElement; x: number; y: number; shown: boolean; key: str
 interface Pop { slot: Slot; kind: "coin" | "star"; n: number; born: number; live: boolean }
 interface Ring { slot: Slot; x: number; y: number; born: number; live: boolean }
 
+/** a need they see to themselves that still shows its bubble (a workout): the one they are on their way
+ * to have met, or at home one that is low. null for anything else */
+export function shownWant(l: LevelDef, a: Agent): string | null {
+  if (a.state === "go") {
+    const st = l.stations.find((s) => s.id === a.station);
+    const n = st?.kind === "facility" ? l.needs.find((x) => x.id === st.need) : undefined;
+    return n?.shown ? n.id : null;
+  }
+  if (a.state !== "home") return null;
+  for (const n of l.needs) if (n.shown && a.needs[n.id] < l.threshold) return n.id;
+  return null;
+}
+
 export function createOverlay(root: HTMLElement) {
   const make = (cls: string, html = ""): Slot => {
     const el = document.createElement("div");
@@ -56,17 +70,29 @@ export function createOverlay(root: HTMLElement) {
   const burst = make("burst", "<b></b>");
   const arrow = make("alert-arrow", "<i></i><b>!</b>");
   const stick = make("stick", "<i></i>");
-  // the hold: the sim says who and how far along, this only draws it
-  const hold = make("hold");
-  hold.el.setAttribute("aria-hidden", "true");
+  // the holds, the player's and each guard's: the sim says who and how far along, this only draws them
+  const holds = Array.from({ length: 8 }, () => {
+    const s = make("hold");
+    s.el.setAttribute("aria-hidden", "true");
+    return s;
+  });
   // a "+3" is for the eyes: the coin count up top is what gets read out
   const decor = (s: Slot) => {
     s.el.setAttribute("aria-hidden", "true");
     return s;
   };
   const pops = Array.from({ length: 8 }, (): Pop => ({ slot: decor(make("pop", "<b></b>")), kind: "coin", n: 0, born: 0, live: false }));
+  // at the nurse's: what the patient says as she treats them, and a twinkle over each one sat up better
+  const cure = decor(make("cure", "<b></b>"));
+  const sparkles = Array.from({ length: 4 }, () => decor(make("sparkle", "<i></i><i></i><i></i>")));
+  /** frames the patient's word was up and the last word said, frames a sparkle was up: for tests */
+  const care = { said: 0, word: "", sparkles: 0 };
   const rings = Array.from({ length: 4 }, (): Ring => ({ slot: decor(make("ring")), x: 0, y: 0, born: 0, live: false }));
   const tally = { coins: 0, stars: 0, rings: 0 };
+  /** the frames a guard's ring was drawn, and the fullest one seen: for tests */
+  const staff = { holds: 0, fill: 0 };
+  /** whose heads have a ring this frame */
+  const ringed: number[] = [];
   let clock = 0;
   const pt: ScreenPoint = { x: 0, y: 0, on: false };
   const edge: ScreenPoint = { x: 0, y: 0, on: false };
@@ -124,7 +150,10 @@ export function createOverlay(root: HTMLElement) {
     r.live = true;
   }
 
-  function update(w: World, l: LevelDef, view: View, skin: Skin, words: { full: string; noBed: string }, thumb: Thumb, cssW: number, cssH: number, now: number) {
+  function update(
+    w: World, l: LevelDef, view: View, skin: Skin, words: { full: string; noBed: string; cure?: Record<string, string> }, thumb: Thumb, cssW: number,
+    cssH: number, now: number,
+  ) {
     // need bubbles over heads: waiting at home, in the warden's line, and on the way
     // to the seat, so it always shows where someone wants to go until they get there
     let b = 0;
@@ -133,7 +162,7 @@ export function createOverlay(root: HTMLElement) {
       const asking = (a.state === "home" && a.rest >= SETTLE) || a.state === "follow" || a.state === "go";
       if (a.kind !== "agent" || !asking) continue;
       // sick comes first: they cannot go anywhere else until the nurse has seen them
-      const need = a.sick ? "sick" : isDone(l, a) ? "done" : wants(l, a, true);
+      const need = a.sick ? "sick" : isDone(l, a) ? "done" : wants(l, a, true) ?? shownWant(l, a);
       if (!need) continue;
       view.screen(a.x, view.height + 6, a.y, pt);
       if (!pt.on) continue;
@@ -290,11 +319,19 @@ export function createOverlay(root: HTMLElement) {
       show(r.slot, r.live && pt.on);
     }
 
-    // standing still by someone: a ring over their head fills as the sim's hold does, and is gone
-    // the moment it ends. it reads the sim and never times anything, so a pause holds it still
-    const g = w.grab, held = g ? w.agents.find((a) => a.id === g.id) : undefined;
-    if (g && held) {
+    // standing still by someone, the player or a guard: a ring over their head fills as the sim's hold
+    // does, and is gone the moment it ends. it reads the sim and never times anything, so a pause holds
+    // it still. the player's first, then each guard's with its own
+    let h = 0;
+    // one ring over a head: when the player and a guard hold the same one, the player's is the one drawn
+    ringed.length = 0;
+    const holdRing = (g: { id: number; t: number } | null | undefined, by: string) => {
+      const held = g ? w.agents.find((a) => a.id === g.id) : undefined;
+      if (!g || !held || h >= holds.length || ringed.includes(g.id)) return;
+      ringed.push(g.id);
       view.screen(held.x, view.height + 6, held.y, pt);
+      if (!pt.on) return;
+      const s = holds[h++];
       const fill = String(Math.round(Math.min(1, g.t / HOLD) * 100));
       // a resident at home has a need bubble there already: the ring sits above it, or
       // beside it when above would run off the top of the screen
@@ -302,16 +339,51 @@ export function createOverlay(root: HTMLElement) {
       const up = home && pt.y >= HOLD_UP_MIN, side = home && !up;
       // beside goes to the right of the bubble, or to its left near the right edge
       const left = side && pt.x + HOLD_SIDE_REACH > cssW;
-      move(hold, pt.x, Math.max(pt.y, TOP));
-      label(hold, `${fill}:${up}:${side}:${left}`, () => {
-        hold.el.style.setProperty("--fill", `${fill}%`);
-        hold.el.dataset.fill = fill;
-        hold.el.classList.toggle("up", up);
-        hold.el.classList.toggle("side", side);
-        hold.el.classList.toggle("left", left);
+      move(s, pt.x, Math.max(pt.y, TOP));
+      label(s, `${by}:${fill}:${up}:${side}:${left}`, () => {
+        s.el.style.setProperty("--fill", `${fill}%`);
+        s.el.dataset.fill = fill;
+        s.el.dataset.by = by;
+        s.el.classList.toggle("up", up);
+        s.el.classList.toggle("side", side);
+        s.el.classList.toggle("left", left);
       });
+      show(s, true);
+      if (by !== "player") {
+        staff.holds++;
+        staff.fill = Math.max(staff.fill, Number(fill));
+      }
+    };
+    holdRing(w.grab, "player");
+    for (const a of w.agents) if (a.kind !== "player" && a.grab) holdRing(a.grab, a.kind);
+    for (; h < holds.length; h++) show(holds[h], false);
+
+    // the nurse treating someone: what they say, over their bed, for as long as she is at it
+    const nu = w.nurse, patient = nu && nu.patient >= 0 && nu.t > 0 ? w.agents.find((a) => a.id === nu.patient) : undefined;
+    const said = patient ? words.cure?.[cureOf(l, patient)] : undefined;
+    let saying = false;
+    if (patient && said) {
+      view.screen(patient.x, view.height, patient.y, pt);
+      if (pt.on) {
+        label(cure, said, () => (cure.el.firstElementChild!.textContent = said));
+        move(cure, pt.x, Math.max(pt.y, TOP));
+        saying = true;
+        care.said++;
+        care.word = said;
+      }
     }
-    show(hold, !!(g && held) && pt.on);
+    show(cure, saying);
+    // and a twinkle over each one she has seen, sat up in bed until they are well
+    let k = 0;
+    for (const a of w.agents) {
+      if (k >= sparkles.length || a.treat === undefined || !inCare(l, a)) continue;
+      view.screen(a.x, view.height, a.y, pt);
+      if (!pt.on) continue;
+      move(sparkles[k], pt.x, Math.max(pt.y, TOP));
+      show(sparkles[k++], true);
+      care.sparkles++;
+    }
+    for (; k < sparkles.length; k++) show(sparkles[k], false);
 
     // trouble: a burst over the squabble, an arrow pointing to it from the edge
     const al = w.alert;
@@ -359,5 +431,5 @@ export function createOverlay(root: HTMLElement) {
     for (const r of rings) r.live = false;
   }
 
-  return { update, gain, ring, reset, shown: () => ({ ...tally }) };
+  return { update, gain, ring, reset, shown: () => ({ ...tally }), staffHolds: () => ({ ...staff }), careShown: () => ({ ...care }) };
 }

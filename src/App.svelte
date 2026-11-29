@@ -197,6 +197,8 @@
     warden: () => (view ? view.where(world, { x: 0, y: 0, on: false }) : null),
     sound: () => sound.report(),
     pops: () => overlay?.shown() ?? null,
+    staffHolds: () => overlay?.staffHolds() ?? null,
+    care: () => overlay?.careShown() ?? null,
     map: () => ({ active: atlas.active, unlocked: [...atlas.unlocked] }),
   };
 

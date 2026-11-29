@@ -34,7 +34,7 @@ export interface Palette {
 }
 
 /** what a character is doing, as the view works it out from the world */
-export type Action = "stand" | "walk" | "sit" | "eat" | "sleep" | "clean" | "fight" | "wash";
+export type Action = "stand" | "walk" | "sit" | "eat" | "sleep" | "clean" | "fight" | "wash" | "run" | "lift" | "punch" | "treat";
 
 /** one character, ready to draw. it is reused from frame to frame: never keep it */
 export interface Pose {
@@ -50,6 +50,8 @@ export interface Pose {
   uniform: boolean;
   carry: number;
   mood: Mood;
+  /** what is held out in the hand while treating: a word the skin draws (a shot, medicine, a bandage, ice) */
+  hold?: string;
 }
 
 export type Part = "body" | "head" | "limb" | "hat" | "dot";
