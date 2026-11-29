@@ -145,7 +145,7 @@ export function yardPieces(l: LevelDef, pal: Palette): Piece[] {
 }
 
 /** the care room: a bed at each seat (frame, mint mattress, cream sheet, pillow), a bedside table with an
- * ice pack in each row with an open bed, and a small cabinet with a mint cross by the back wall. a bed
+ * ice pack in each row with an open bed, and a small cabinet with a mint cross by the south wall. a bed
  * not yet bought is drawn grey; nothing is drawn while the room itself is still rubble */
 export function carePieces(l: LevelDef, s: AnyStation, open: (id?: string) => boolean, buried: Set<string>, pal: Palette): Piece[] {
   const pieces: Piece[] = [];
@@ -170,10 +170,11 @@ export function carePieces(l: LevelDef, s: AnyStation, open: (id?: string) => bo
     box(mid, z - 10, 6, 4, 2, ICE_PACK, 8);
   }
   if (room && rows.size) {
-    const cz = room.rect.y + 12;
+    // against the south wall, out of the way in from the north door, its cross facing the room
+    const cz = room.rect.y + room.rect.h - 10;
     box(mid, cz, 26, 9, 22, CARE_SHEET);
-    box(mid, cz + 4.6, 8, 0.4, 2.4, CARE_CROSS, 13);
-    box(mid, cz + 4.6, 2.4, 0.4, 8, CARE_CROSS, 10);
+    box(mid, cz - 4.6, 8, 0.4, 2.4, CARE_CROSS, 13);
+    box(mid, cz - 4.6, 2.4, 0.4, 8, CARE_CROSS, 10);
   }
   return pieces;
 }

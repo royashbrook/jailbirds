@@ -16,22 +16,32 @@ const cellLock = (i: number) => (i >= 2 ? `cell${i + 1}` : undefined);
 function jail(n: number, name: string, scale: number, next?: string): LevelDef {
   const cost = (c: number) => Math.round(c * scale);
   const rooms: RoomDef[] = [
-    { id: "block", look: "block", rect: { x: 20, y: 20, w: 680, h: 250 }, doors: [{ side: "s", at: 300, width: 80 }], label: "cells" },
+    // the east door opens the cells' own corridor straight onto the yard by the nurse
+    {
+      id: "block", look: "block", rect: { x: 20, y: 20, w: 680, h: 250 }, doors: [{ side: "s", at: 300, width: 80 }, { side: "e", at: 140, width: 100 }],
+      label: "cells",
+    },
     ...Array.from({ length: CELLS }, (_, i): RoomDef => ({
       id: `c${i}`, look: "cell", rect: { x: cellX(i), y: CELL_Y, w: 78, h: 118 }, doors: [{ side: "s", at: 17, width: 44 }], locked: cellLock(i),
     })),
     { id: "canteen", look: "canteen", rect: { x: 20, y: 310, w: 260, h: 210 }, doors: [{ side: "e", at: 70, width: 70 }], label: "canteen" },
     { id: "kitchen", look: "kitchen", rect: { x: 320, y: 310, w: 150, h: 150 }, doors: [{ side: "w", at: 60, width: 60 }], label: "kitchen" },
-    { id: "showers", look: "washroom", rect: { x: 500, y: 310, w: 200, h: 330 }, doors: [{ side: "w", at: 120, width: 70 }], label: "showers" },
+    // 20 shorter than it was, so the way between it and the release office is as wide as a door
+    { id: "showers", look: "washroom", rect: { x: 500, y: 310, w: 200, h: 310 }, doors: [{ side: "w", at: 120, width: 70 }], label: "showers" },
     {
+      // the east door lets a line out past the desk without the narrow way under the canteen
       id: "intake", look: "intake", rect: { x: 20, y: 560, w: 240, h: 200 },
-      doors: [{ side: "n", at: 90, width: 60 }, { side: "s", at: 90, width: 60 }], label: "intake", labelAt: { x: 218, y: 736 },
+      doors: [{ side: "n", at: 90, width: 60 }, { side: "s", at: 90, width: 60 }, { side: "e", at: 110, width: 80 }], label: "intake", labelAt: { x: 218, y: 736 },
     },
     {
       id: "release", look: "release", rect: { x: 500, y: 680, w: 200, h: 120 },
       doors: [{ side: "w", at: 30, width: 60 }, { side: "s", at: 70, width: 60 }], label: "release",
     },
-    { id: "hospital", look: "care", rect: { x: 760, y: 310, w: 180, h: 210 }, doors: [{ side: "w", at: 70, width: 60 }], locked: "hospital", label: "nurse" },
+    // a second, wider door on the north side, onto the yard the cells open on
+    {
+      id: "hospital", look: "care", rect: { x: 760, y: 310, w: 180, h: 210 }, doors: [{ side: "w", at: 70, width: 60 }, { side: "n", at: 50, width: 80 }],
+      locked: "hospital", label: "nurse",
+    },
   ];
   const table = (i: number): AnyStation => {
     const prop = { x: 60, y: 350 + i * 100, w: 150, h: 34 };
@@ -68,7 +78,7 @@ function jail(n: number, name: string, scale: number, next?: string): LevelDef {
     table(1),
     {
       id: "showers", kind: "facility", look: "shower", need: "wash", use: 2.5, mess: "puddle", messChance: 0.4,
-      zone: { x: 500, y: 310, w: 200, h: 330 },
+      zone: { x: 500, y: 310, w: 200, h: 310 },
       tiers: [{ pad: "wash2", use: 2 }, { pad: "wash3", use: 1.5 }],
       seats: [0, 1, 2].map((i) => ({ at: { x: 545 + i * 60, y: 600 }, messAt: { x: 545 + i * 60, y: 556 }, locked: i ? `shower${i + 1}` : undefined })),
     },
