@@ -66,6 +66,8 @@ export type StationDef =
       id: string; kind: "facility"; seats: Seat[]; need: string; use: number; mess: string; messChance: number; look: string; zone?: Rect; keeper?: Pt;
       /** a use pays this into the pile at `pileAt`, for the player to walk over, and takes `soothe` off the user's unrest */
       pay?: number; pileAt?: Pt; soothe?: number;
+      /** time served goes on while they walk there and use it, as it does at home */
+      serves?: boolean;
     };
   /** an actor standing at `at` sends a finished follower out through `exit`: it pays, and earns a star */
 export type ReleaseDef = { id: string; kind: "release"; at: Pt; r: number; exit: Pt[]; every: number; pay: number; pileAt: Pt; look: string; prop: Rect };

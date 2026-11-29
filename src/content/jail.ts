@@ -98,7 +98,7 @@ function jail(n: number, name: string, scale: number, next?: string): LevelDef {
     {
       // nobody leads anyone here: wanting a workout, they walk over themselves, run, lift or punch a while,
       // and go home happier. each workout pays into the pile by the door
-      id: "gym", kind: "facility", look: "gym", need: "workout", use: 4, mess: "puddle", messChance: 0, pay: 2, soothe: 0.25,
+      id: "gym", kind: "facility", look: "gym", need: "workout", use: 4, mess: "puddle", messChance: 0, pay: 2, soothe: 0.25, serves: true,
       pileAt: { x: 915, y: 238 },
       tiers: [{ pad: "gymfast", use: 3 }, { pad: "gymfast2", use: 2 }],
       seats: [140, 65].flatMap((y, row) => GYM_KIT.map((look, k) => ({

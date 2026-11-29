@@ -1101,6 +1101,12 @@ export function pileAt(st: AnyStation): Pt | undefined {
   return undefined;
 }
 
+/** out at a station where time served goes on, as at home: on the way there and at it */
+const outServing = (l: LevelDef, a: Agent) => {
+  const st = byId(l, a.station);
+  return st?.kind === "facility" && !!st.serves;
+};
+
 function residents(w: World, l: LevelDef) {
   const open = new Set(l.needs.filter((n) => needOpen(w, l, n.id)).map((n) => n.id));
   for (const a of [...w.agents]) {
@@ -1146,7 +1152,7 @@ function residents(w: World, l: LevelDef) {
       }
       // what it can see to itself (a seat in its own home), it does
       for (const n of l.needs) {
-        if (n.escort || a.needs[n.id] >= l.threshold || a.state !== "home") continue;
+        if (n.escort || a.needs[n.id] >= l.threshold || a.state !== "home" || (n.shown && isDone(l, a))) continue;
         for (const st of l.stations) {
           if (st.kind !== "facility" || st.zone) continue;
           const seat = seatFor(w, st, n.id, a);
@@ -1157,6 +1163,7 @@ function residents(w: World, l: LevelDef) {
         }
       }
     } else if (a.state === "go") {
+      if (outServing(l, a)) a.served += DT;
       if (walkPath(a, AGENT_SPEED)) {
         a.state = "use";
         a.t = 0;
@@ -1178,6 +1185,7 @@ function residents(w: World, l: LevelDef) {
         }
         continue;
       }
+      if (outServing(l, a)) a.served += DT;
       // at a sink, wait for an item, then use it
       if (st.kind === "sink" && !a.carry) {
         if ((w.stock[st.id] ?? 0) > 0) {

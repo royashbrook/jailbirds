@@ -145,6 +145,25 @@ test("with the gym bought someone who wants a workout walks there alone, works o
   }
 });
 
+test("time served goes on at the gym, there and while working out, and someone done waits at home to be let out", () => {
+  const w = jail({ bought: ["gym"], workout: 0.2 });
+  const a = residents(w)[0];
+  until(w, () => a.state === "go" && a.station === "gym", 3, "off to the gym");
+  const served = a.served;
+  const left = w.steps;
+  until(w, () => a.state === "back", 40, "worked out");
+  // every step from leaving home to the workout done counted, as it would have been at home
+  assert.ok(Math.abs(a.served - (served + (w.steps - left) * DT)) < 1e-6, `served on the way and at it: ${served} to ${a.served}`);
+  // served their time and wanting a workout: they stay put for the release desk instead
+  const b = jail({ bought: ["gym"], workout: 0.1 });
+  const r = residents(b)[0];
+  r.served = L.serve;
+  for (let i = 0; i < 10 / DT; i++) {
+    step(b, LEVELS, STILL);
+    assert.equal(r.state, "home");
+  }
+});
+
 test("everyone gets their workout over time with only the first row of kit, and the jail keeps running", () => {
   const w = jail({ bought: ["gym", "cell3", "cell4"], people: 4, workout: 0.5 });
   const done = new Map();
