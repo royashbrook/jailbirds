@@ -48,3 +48,21 @@ for (const name of FIXTURES)
     }
     assert.ok(l);
   });
+
+test("one reload does both: someone saved inside the shut gym comes out, and the old safe and a bag go in the bank", () => {
+  const raw = JSON.parse(readFileSync(new URL("./fixtures/v0.1.21-save.json", import.meta.url), "utf8"));
+  const l = LEVELS[raw.level], gym = l.rooms.find((r) => r.id === "gym").rect, me = raw.agents[0];
+  assert.ok(!raw.bought.includes("gym"));
+  const inside = { x: gym.x + gym.w / 2, y: gym.y + gym.h / 2 };
+  const save = {
+    ...raw, nextId: raw.nextId + 1, bought: [...raw.bought, "collector"], piles: { ...raw.piles, safe: 5 },
+    agents: [{ ...me, ...inside }, ...raw.agents.slice(1), { ...me, id: raw.nextId, kind: "collector", ...inside, cash: 3 }],
+  };
+  const w = restore(JSON.stringify(save), LEVELS);
+  assert.deepEqual([w.agents[0].x, w.agents[0].y], [l.start.x, l.start.y], "the player out of the shut gym, at the start");
+  const c = w.agents.find((a) => a.kind === "collector");
+  assert.deepEqual([c.x, c.y], [l.helperHome.x, l.helperHome.y], "the collector out too, at the helpers' spot");
+  assert.equal(w.coins, raw.coins + 5 + 3, "and the safe and its bag in the bank");
+  assert.equal(c.cash, 0);
+  assert.equal(w.piles.safe, undefined);
+});
