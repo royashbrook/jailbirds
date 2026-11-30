@@ -31,7 +31,7 @@ export const CARE_BED_SHAPE = { half: 22, pillow: -14, sheetTop: 9.7 } as const;
 export const HOME_BED_SHAPE = { offset: -2, half: 22, pillow: -14, sheetTop: 8.5 } as const;
 
 type Shape = "box" | "cyl" | "ball" | "floor";
-interface Piece { shape: Shape; x: number; y: number; z: number; sx: number; sy: number; sz: number; ry: number; colour: string }
+interface Piece { shape: Shape; x: number; y: number; z: number; sx: number; sy: number; sz: number; ry: number; colour: string; rz?: number }
 interface UpperWallPiece extends Piece { nx: number; nz: number }
 
 /** Only the room's outer shell grows tall. Tall dividers between every bunk would obscure the next
@@ -186,7 +186,7 @@ export const BAG_AT = { dx: 13, pivot: 30, drop: 9, r: 5.5, h: 18 } as const;
 /** the gym: at each seat what is done there. a treadmill running east, a rack and a mat for the barbell,
  * a stand the bag hangs from (the bag itself swings, so the view draws it). kit not bought yet is grey;
  * nothing is drawn while the room is still rubble */
-export function gymPieces(l: LevelDef, s: AnyStation, open: (id?: string) => boolean, buried: Set<string>, pal: Palette): Piece[] {
+export function gymPieces(l: LevelDef, s: AnyStation, open: (id?: string) => boolean, buried: Set<string>, pal: Palette, gold = false): Piece[] {
   const pieces: Piece[] = [];
   if (s.kind !== "facility" || !s.seats.length) return pieces;
   const room = l.rooms.find((r) => inside(s.seats[0].at, r.rect));
@@ -194,7 +194,9 @@ export function gymPieces(l: LevelDef, s: AnyStation, open: (id?: string) => boo
   const box = (x: number, z: number, w: number, d: number, h: number, colour: string, y = 0) =>
     pieces.push({ shape: "box", x, y: y + h / 2, z, sx: w, sy: h, sz: d, ry: 0, colour });
   for (const seat of s.seats) {
-    const ok = open(seat.locked), { x, y: z } = seat.at, tint = (c: string) => (ok ? c : pal.locked);
+    // gold kit bought: the metal shines gold and the bases go a warm brass, kit not open yet stays grey
+    const ok = open(seat.locked), { x, y: z } = seat.at;
+    const tint = (c: string) => (!ok ? pal.locked : !gold ? c : c === pal.metal ? GOLD : c === GYM_COLOURS.base || c === GYM_COLOURS.belt ? BRASS : c);
     if (seat.look === "treadmill") {
       box(x, z, 36, 16, 3, tint(GYM_COLOURS.base));
       box(x - 2, z, 30, 12, 0.6, tint(GYM_COLOURS.belt), 3);
@@ -301,6 +303,157 @@ export function trainingPieces(l: LevelDef, w: World, pal: Palette): Piece[] {
     }
   }
   return pieces;
+}
+
+/** gold, and a warm brass for what stands under it */
+export const GOLD = "#ffcf33", BRASS = "#c9953a";
+/** the later pads' things, drawn in their own bright colours, the same by day and by night */
+export const DECOR_COLOURS = {
+  flowers: ["#ff6b9a", "#ffd23f", "#b79be6", "#ff8a3d", "#ffffff"], leaf: "#5aa35a",
+  rainbow: ["#ff6b6b", "#ffb34d", "#ffe066", "#7ccf7c", "#5cb8ee", "#b79be6"],
+  stone: "#d8cfc2", water: "#7fc8f8", spray: "#cdeeff", duck: "#ffd23f", beak: "#ff8a3d", teddy: "#b07a4f", muzzle: "#e2b98f",
+  brick: "#c8643f", hoop: "#ff7a2f", board: "#ffffff", envelope: "#ff6b6b", band: "#ffd23f", cap: "#5cb8ee", basket: "#8a5a3b",
+} as const;
+/** decor high up in the sky beyond the north fence: the view hides it once the camera turns round past it */
+export const SKY = new Set(["balloon", "rainbow"]);
+/** the looks of the decor bought in this world */
+export const decorShown = (l: LevelDef, w: World) => new Set((l.decor ?? []).filter((d) => isOpen(w, d.pad)).map((d) => d.look));
+
+/** what the later pads put in the jail, each where the content says, once bought: flower beds along the
+ * cells' south wall, a poster in every open cell, bunting over the corridor, a basketball hoop by the east
+ * fence, lights round the canteen, a fountain, a rubber duck in each open shower, a teddy on each open care
+ * bed, a pizza oven in the kitchen, a gold statue, and up in the sky a hot air balloon and a rainbow. nothing
+ * here walls anything off. `sky` picks the sky ones alone, or everything else */
+export function decorPieces(l: LevelDef, w: World, pal: Palette, sky = false): Piece[] {
+  const out: Piece[] = [], C = DECOR_COLOURS;
+  const box = (x: number, z: number, sx: number, sz: number, h: number, colour: string, y = 0, ry = 0, rz = 0) =>
+    out.push({ shape: "box", x, y: y + h / 2, z, sx, sy: h, sz, ry, rz, colour });
+  const cyl = (x: number, z: number, r: number, h: number, colour: string, y = 0) => out.push({ shape: "cyl", x, y: y + h / 2, z, sx: r, sy: h, sz: r, ry: 0, colour });
+  const ball = (x: number, y: number, z: number, r: number, colour: string, sy = r) => out.push({ shape: "ball", x, y, z, sx: r, sy, sz: r, ry: 0, colour });
+  const room = (id: string) => l.rooms.find((r) => r.id === id);
+  for (const d of l.decor ?? []) {
+    if (!isOpen(w, d.pad) || SKY.has(d.look) !== sky) continue;
+    const { x, y: z } = d.at;
+    if (d.look === "flowers") {
+      // planters against the cells' south wall, either side of its door, a flower every 13
+      const block = l.rooms.find((r) => r.look === "block" && Math.abs(r.rect.y + r.rect.h - z) < 1);
+      if (!block) continue;
+      const door = block.doors.find((dr) => dr.side === "s");
+      const wz = z + WALL / 2 + 3.5, gap = door ? [block.rect.x + door.at - 14, block.rect.x + door.at + door.width + 14] : [Infinity, Infinity];
+      for (const [from, to] of [[block.rect.x + 18, gap[0]], [gap[1], block.rect.x + block.rect.w - 18]]) {
+        if (!(to > from)) continue;
+        box((from + to) / 2, wz, to - from, 6, 4, pal.wood);
+        let k = 0;
+        for (let fx = from + 6; fx <= to - 6; fx += 13, k++) {
+          ball(fx, 5.5, wz, 2.6, C.leaf);
+          ball(fx, 8, wz, 2.2, C.flowers[k % C.flowers.length]);
+        }
+      }
+    } else if (d.look === "posters") {
+      // on the inside of each open cell's back wall, between the bunk and the toilet
+      let k = 0;
+      for (const h of l.stations) {
+        if (h.kind !== "house" || !isOpen(w, h.locked)) continue;
+        const r = room(h.room)?.rect;
+        if (!r) continue;
+        const px = r.x + 40, pz = r.y + WALL / 2 + 0.5;
+        box(px, pz, 15, 0.6, 11, "#ffffff", 3);
+        box(px, pz + 0.5, 12, 0.5, 8, C.rainbow[k % C.rainbow.length], 4.5);
+        ball(px, 8.5, pz + 1, 2, k % 2 ? "#ffffff" : C.band);
+        k++;
+      }
+    } else if (d.look === "bunting") {
+      // a string of little flags along the corridor, up over everyone's heads
+      const to = 690;
+      box((x + 10 + to) / 2, z, to - x - 10, 0.6, 0.6, pal.dark, 34);
+      let k = 0;
+      for (let fx = x + 16; fx <= to - 4; fx += 12, k++) box(fx, z, 4, 0.5, 4, C.rainbow[k % C.rainbow.length], 29.5, 0, Math.PI / 4);
+    } else if (d.look === "hoop") {
+      // a pole by the fence, the board facing back into the yard, the rim and net, and a ball on the ground
+      cyl(x + 4, z, 1.6, 34, pal.metal);
+      box(x - 2, z, 1.2, 20, 14, C.board, 24);
+      box(x - 2.8, z, 0.4, 8, 6, C.hoop, 26);
+      cyl(x - 9, z, 5, 0.8, C.hoop, 25);
+      cyl(x - 9, z, 4, 5, "#f4f4f4", 20);
+      ball(x - 24, 3.2, z + 16, 3.2, C.hoop);
+    } else if (d.look === "lights") {
+      // coloured bulbs strung round the canteen, up by the top of its walls
+      const r = room("canteen")?.rect;
+      if (!r) continue;
+      let k = 0;
+      const bulb = (bx: number, bz: number) => ball(bx, 30, bz, 1.8, C.rainbow[k++ % C.rainbow.length]);
+      for (let bx = r.x + 12; bx <= r.x + r.w - 12; bx += 14) (bulb(bx, r.y + 7), bulb(bx, r.y + r.h - 7));
+      for (let bz = r.y + 21; bz <= r.y + r.h - 21; bz += 14) (bulb(r.x + 7, bz), bulb(r.x + r.w - 7, bz));
+    } else if (d.look === "fountain") {
+      cyl(x, z, 22, 6, C.stone);
+      cyl(x, z, 19, 0.6, C.water, 6);
+      cyl(x, z, 3, 16, C.stone, 6);
+      cyl(x, z, 9, 2.5, C.stone, 16);
+      cyl(x, z, 7.5, 0.5, C.water, 18.5);
+      ball(x, 22, z, 3.5, C.spray);
+      for (let k = 0; k < 6; k++) ball(x + Math.cos(k * 1.047) * 11, 10, z + Math.sin(k * 1.047) * 11, 1.2, C.spray);
+    } else if (d.look === "ducks") {
+      // one in each open shower, bobbing by the drain
+      for (const st of l.stations) {
+        if (st.kind !== "facility" || st.look !== "shower") continue;
+        for (const seat of st.seats) {
+          if (!isOpen(w, seat.locked)) continue;
+          const dx = seat.at.x + 9, dz = seat.at.y + 6;
+          ball(dx, 3.2, dz, 3.2, C.duck, 2.6);
+          ball(dx + 2.6, 6.4, dz, 2.2, C.duck);
+          box(dx + 5, dz, 2, 1.6, 1, C.beak, 5.8);
+        }
+      }
+    } else if (d.look === "teddies") {
+      // a little bear sat by the pillow of each open care bed
+      for (const st of l.stations) {
+        if (st.kind !== "facility" || st.look !== "care") continue;
+        for (const seat of st.seats) {
+          if (!isOpen(w, seat.locked)) continue;
+          const tx = seat.at.x + 7, tz = seat.at.y + CARE_BED_SHAPE.pillow + 4, top = CARE_BED_SHAPE.sheetTop;
+          ball(tx, top + 2.6, tz, 2.8, C.teddy);
+          ball(tx, top + 6.6, tz, 2.2, C.teddy);
+          for (const s of [-1, 1]) ball(tx + s * 1.8, top + 8.4, tz, 0.9, C.teddy);
+          ball(tx, top + 6.2, tz + 1.9, 0.9, C.muzzle);
+        }
+      }
+    } else if (d.look === "oven") {
+      // a brick dome on a base, its mouth to the kitchen door, and a little chimney
+      box(x, z, 22, 18, 8, pal.metal);
+      ball(x, 8, z, 10, C.brick, 8);
+      box(x - 9.6, z, 0.6, 7, 5, pal.dark, 8);
+      cyl(x + 4, z - 5, 1.8, 8, pal.metal, 14);
+    } else if (d.look === "statue") {
+      // the warden in gold on a stone plinth, waving
+      box(x, z, 22, 22, 6, C.stone);
+      box(x, z, 15, 15, 3, C.stone, 6);
+      for (const s of [-1, 1]) cyl(x + s * 2.4, z, 1.9, 6, GOLD, 9);
+      cyl(x, z, 5, 9, GOLD, 15);
+      ball(x, 28, z, 4.4, GOLD);
+      cyl(x, z, 4.8, 1.6, GOLD, 31.2);
+      box(x - 6.5, z, 2.2, 2.2, 8, GOLD, 19, 0, 0.5);
+      box(x + 6.5, z, 2.2, 2.2, 8, GOLD, 22, 0, -0.7);
+    } else if (d.look === "balloon") {
+      ball(x, 95, z, 26, C.envelope, 30);
+      ball(x, 95, z, 26.4, C.band, 7);
+      ball(x, 118, z, 13, C.cap, 9);
+      for (const sx of [-5, 5]) for (const sz of [-5, 5]) cyl(x + sx, z + sz, 0.4, 12, pal.dark, 62);
+      box(x, z, 12, 12, 10, C.basket, 52);
+    } else if (d.look === "rainbow") {
+      // six bands in an arch over the land beyond the north fence
+      const N = 24;
+      C.rainbow.forEach((colour, k) => {
+        const a = 400 - k * 7, b = 170 - k * 7;
+        for (let i = 0; i < N; i++) {
+          const t0 = (Math.PI * i) / N, t1 = (Math.PI * (i + 1)) / N, tm = (t0 + t1) / 2;
+          const len = Math.hypot(a * (Math.cos(t1) - Math.cos(t0)), b * (Math.sin(t1) - Math.sin(t0)));
+          const angle = Math.atan2(b * Math.cos(tm), -a * Math.sin(tm));
+          out.push({ shape: "box", x: x + a * Math.cos(tm), y: b * Math.sin(tm), z, sx: len + 1, sy: 7, sz: 2, ry: 0, rz: angle, colour });
+        }
+      });
+    }
+  }
+  return out;
 }
 
 /** lambert, with a soft tile grid drawn from where each pixel sits in the world */
@@ -445,7 +598,11 @@ export const stoneColour = (s: Stone, floor: Color, out: Color) => out.set(STONE
 
 export interface PadMesh { pad: PadDef; frame: Mesh; fill: Mesh; w: number; h: number }
 /** `rubble` is the ids of the rooms drawn full of rubble, `stones` how many stones that took */
-export interface Built { group: Group; pads: PadMesh[]; rubble: string[]; stones: number; care: number; gym: number; tiers: number; training: number; wallFocus: Vector2; dispose(): void }
+/** `decor` is how many pieces the later pads' things took; `sky` the ones up beyond the north fence, from `skyZ` north */
+export interface Built {
+  group: Group; pads: PadMesh[]; rubble: string[]; stones: number; care: number; gym: number; tiers: number; training: number; decor: number;
+  sky: Group; skyZ: number; wallFocus: Vector2; dispose(): void;
+}
 
 type S<K extends AnyStation["kind"]> = Extract<AnyStation, { kind: K }>;
 
@@ -528,6 +685,10 @@ export function buildScene(l: LevelDef, w: World, pal: Palette): Built {
   const beforeTraining = pieces.length;
   pieces.push(...trainingPieces(l, w, pal));
   const training = pieces.length - beforeTraining;
+  const beforeDecor = pieces.length;
+  pieces.push(...decorPieces(l, w, pal));
+  const skyPieces = decorPieces(l, w, pal, true);
+  const decor = pieces.length - beforeDecor + skyPieces.length;
 
   // stand-here spots and furniture
   const spot = (x: number, z: number) => add("cyl", x, 1.4, z, 17, 0.4, 11, pal.spot);
@@ -583,7 +744,7 @@ export function buildScene(l: LevelDef, w: World, pal: Palette): Built {
       care += pieces.length - before;
     } else if (s.kind === "facility" && s.look === "gym") {
       const before = pieces.length;
-      pieces.push(...gymPieces(l, s, open, buried, pal));
+      pieces.push(...gymPieces(l, s, open, buried, pal, decorShown(l, w).has("goldkit")));
       gym += pieces.length - before;
     } else if (s.kind === "facility") {
       s.seats.forEach((seat) => {
@@ -599,12 +760,6 @@ export function buildScene(l: LevelDef, w: World, pal: Palette): Built {
           ball(seat.at.x, 34, seat.at.y + 11, 3.5, pal.metal);
         }
       });
-    } else if (s.kind === "safe") {
-      // a little safe on the floor, 22 by 16, with a coin slot on top and a dial on the front
-      const sx = s.pileAt.x, sz = s.pileAt.y, high = 16;
-      box(sx, sz, 22, 16, high, pal.metal);
-      box(sx, sz, 12, 2, 0.4, pal.dark, high);
-      ball(sx, high / 2, sz + 8, 2.2, pal.dark);
     } else if (s.kind === "spawn") {
       // the stop sign
       cyl(s.at.x - 66, s.at.y, 1.6, 30, pal.dark);
@@ -620,24 +775,32 @@ export function buildScene(l: LevelDef, w: World, pal: Palette): Built {
     ball: () => new SphereGeometry(1, 14, 10),
   };
   const dummy = new Object3D(), tint = new Color();
-  for (const shape of Object.keys(shapes) as Shape[]) {
-    const mine = pieces.filter((p) => p.shape === shape);
-    if (!mine.length) continue;
-    const material = shape === "floor" ? tiled() : new MeshLambertMaterial();
-    const mesh = new InstancedMesh(shapes[shape](), material, mine.length);
-    mine.forEach((p, i) => {
-      dummy.position.set(p.x, p.y, p.z);
-      dummy.rotation.set(0, p.ry, 0);
-      dummy.scale.set(p.sx, p.sy, p.sz);
-      dummy.updateMatrix();
-      mesh.setMatrixAt(i, dummy.matrix);
-      mesh.setColorAt(i, tint.set(p.colour));
-    });
-    mesh.instanceMatrix.needsUpdate = true;
-    group.add(mesh);
-    // Instance matrices and colours belong to the mesh, not its shared geometry.
-    disposables.push(mesh, mesh.geometry, material);
-  }
+  const batch = (list: Piece[], into: Group) => {
+    for (const shape of Object.keys(shapes) as Shape[]) {
+      const mine = list.filter((p) => p.shape === shape);
+      if (!mine.length) continue;
+      const material = shape === "floor" ? tiled() : new MeshLambertMaterial();
+      const mesh = new InstancedMesh(shapes[shape](), material, mine.length);
+      mine.forEach((p, i) => {
+        dummy.position.set(p.x, p.y, p.z);
+        dummy.rotation.set(0, p.ry, p.rz ?? 0);
+        dummy.scale.set(p.sx, p.sy, p.sz);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(i, dummy.matrix);
+        mesh.setColorAt(i, tint.set(p.colour));
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+      into.add(mesh);
+      // Instance matrices and colours belong to the mesh, not its shared geometry.
+      disposables.push(mesh, mesh.geometry, material);
+    }
+  };
+  batch(pieces, group);
+  // the sky: its own few meshes, so the view can hide it when the camera has turned round past it
+  const sky = new Group();
+  batch(skyPieces, sky);
+  group.add(sky);
+  const skyZ = skyPieces.length ? Math.max(...skyPieces.map((p) => p.z)) : -Infinity;
 
   const wallFocus = new Vector2();
   const upper = upperWallBatch(upperWallPieces(l, w, pal), wallFocus);
@@ -692,6 +855,9 @@ export function buildScene(l: LevelDef, w: World, pal: Palette): Built {
     gym,
     tiers,
     training,
+    decor,
+    sky,
+    skyZ,
     wallFocus,
     dispose: () => disposables.forEach((d) => d.dispose()),
   };

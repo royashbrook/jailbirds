@@ -168,3 +168,40 @@ and the shared deterministic RNG interact. the combined room arm releases
 more in all four cases, but that does not establish a universal improvement
 or isolate any one cause. no old earnings or mess probabilities were tuned
 to force an outcome. active manual-service balance remains unmeasured here.
+
+## the collector banks (#70)
+
+a hired collector now puts what it picks up straight into the player's money,
+and it sweeps the coins in front of the cells too (and loose rewards), not
+only the desks' and the gym's piles. there is no safe. ten minutes from three
+captured maxed worlds, the player standing still at the start, the same engine
+step either side: part 1's head (14a3991) against this change. `wallet` is new
+money in hand, `lying` what is still on piles and floors (and in a bag) at the
+end, `made` all new money. reproduce with a stationary ten-minute run over
+`tests/fixtures/` on each engine; output is not kept in the repo.
+
+| capture | wallet, before / now | lying, before / now | made, before / now | releases |
+|---|---|---|---|---|
+| v0.1.155 maxed pine hill |650 /1999 |1476 /43 |1376 /1880 |99 /102 |
+| v0.1.155 maxed desert rock |810 /2090 |1004 /66 |1650 /2002 |108 /103 |
+| part 1 desert rock, level 48 |3780 /5469 |1502 /42 |4834 /5401 |94 /95 |
+
+before, a still player's cells filled to their eight coins and stopped, and
+the desks' money sat in the safe. now a cell that is swept keeps dropping, so
+a collector makes more money in all, about a third more in the old captures.
+that is the cells' own unchanged pay going on, not a new rate: coin timing,
+the eight-coin cap and every price are as they were. a player who walks over
+her coins herself was already getting that money; this is the hired help
+doing it for her, which is what she asked for. one seed per capture, not a
+typical player.
+
+## the later pads (#70)
+
+sixteen pads past level 8, priced about with the level squared, so each is a
+few minutes' play at the level it opens. desert rock is twice pine hill as
+before. the ones a level-48 desert rock jail can buy now cost 57500 there, so
+15000 in hand buys a few, not all, and the balloon (52) and rainbow (60) are
+still ahead. only two change the loop: another collector, and the faster bus
+(the gap between rides 4s to 2.5s to 1.5s, driving 180 to 240 to 300). the
+bus still waits for room in the queue and beds still cap who checks in, so it
+is not a measured income change. the rest are things to look at.

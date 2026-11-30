@@ -52,7 +52,13 @@ export function shownWant(l: LevelDef, a: Agent): string | null {
   return null;
 }
 
-export function createOverlay(root: HTMLElement) {
+/** how long a bill a collector banks takes to fly up to the money count, in milliseconds */
+export const BANK_MS = 700;
+/** one bill on its way from a collector to the money count, with what it carries. `born` -1 waits for its frame */
+interface Flight { el: HTMLElement; n: number; x: number; y: number; born: number; live: boolean }
+
+/** `counter` is the money count up top, where a collector's banked bills fly to */
+export function createOverlay(root: HTMLElement, counter?: HTMLElement | null) {
   const make = (cls: string, html = ""): Slot => {
     const el = document.createElement("div");
     el.className = cls;
@@ -89,6 +95,28 @@ export function createOverlay(root: HTMLElement) {
   const care = { said: 0, word: "", sparkles: 0 };
   const rings = Array.from({ length: 4 }, (): Ring => ({ slot: decor(make("ring")), x: 0, y: 0, born: 0, live: false }));
   const tally = { coins: 0, stars: 0, rings: 0 };
+  // a collector banking money: a bill flies from it to the money count, which counts it in when it lands.
+  // they fly over the whole page, so they live in its body, out of the jail's clip
+  const flights = Array.from({ length: 8 }, (): Flight => {
+    const el = document.createElement("div");
+    el.className = "bank-fly";
+    el.innerHTML = "<b></b>";
+    el.hidden = true;
+    el.setAttribute("aria-hidden", "true");
+    (root.ownerDocument?.body ?? root).append(el);
+    return { el, n: 0, x: 0, y: 0, born: 0, live: false };
+  });
+  /** each collector's banked count as last looked at, by id */
+  const seenBank = new Map<number, number>();
+  /** bills flown and landed, and the coins they brought: for the counter and tests */
+  const bank = { flights: 0, landed: 0, coins: 0 };
+  const still = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null;
+  const land = (f: Flight) => {
+    f.live = false;
+    f.el.hidden = true;
+    bank.landed++;
+    bank.coins += f.n;
+  };
   /** the frames a guard's ring was drawn, and the fullest one seen: for tests */
   const staff = { holds: 0, fill: 0 };
   /** whose heads have a ring this frame */
@@ -319,6 +347,44 @@ export function createOverlay(root: HTMLElement) {
       show(r.slot, r.live && pt.on);
     }
 
+    // a collector just banked money: a bill leaves it for the money count up top. one seen for the first
+    // time (a reload, another jail) has banked nothing new yet. with less motion it goes straight in
+    const from = root.getBoundingClientRect?.() ?? { left: 0, top: 0 }, to = counter?.getBoundingClientRect();
+    for (const a of w.agents) {
+      if (a.kind !== "collector") continue;
+      const n = a.banked ?? 0, was = seenBank.get(a.id);
+      seenBank.set(a.id, n);
+      if (was === undefined || n <= was) continue;
+      if (still?.matches || !to) {
+        bank.landed++;
+        bank.coins += n - was;
+        continue;
+      }
+      view.screen(a.x, view.height * 0.6, a.y, pt);
+      const f = flights.find((x) => !x.live) ?? flights.reduce((p, q) => (p.born <= q.born ? p : q));
+      if (f.live) land(f);
+      f.n = n - was;
+      f.x = from.left + Math.max(0, Math.min(cssW, pt.x));
+      f.y = from.top + Math.max(0, Math.min(cssH, pt.y));
+      f.born = now;
+      f.live = true;
+      f.el.firstElementChild!.textContent = `+${f.n}`;
+      bank.flights++;
+    }
+    for (const f of flights) {
+      if (!f.live) continue;
+      const k = Math.min(1, (now - f.born) / BANK_MS);
+      if (k >= 1 || !to) {
+        land(f);
+        continue;
+      }
+      // up and over to the count, quick at the end, as if it were dropped in
+      const ease = k * k, tx = to.left + 14, ty = to.top + to.height / 2;
+      const x = f.x + (tx - f.x) * ease, y = f.y + (ty - f.y) * ease - Math.sin(k * Math.PI) * 50;
+      f.el.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0) scale(${1 - 0.35 * k})`;
+      f.el.hidden = false;
+    }
+
     // standing still by someone, the player or a guard: a ring over their head fills as the sim's hold
     // does, and is gone the moment it ends. it reads the sim and never times anything, so a pause holds
     // it still. the player's first, then each guard's with its own
@@ -429,7 +495,28 @@ export function createOverlay(root: HTMLElement) {
   function reset() {
     for (const p of pops) p.live = false;
     for (const r of rings) r.live = false;
+    for (const f of flights) {
+      f.live = false;
+      f.el.hidden = true;
+    }
+    seenBank.clear();
   }
 
-  return { update, gain, ring, reset, shown: () => ({ ...tally }), staffHolds: () => ({ ...staff }), careShown: () => ({ ...care }) };
+  /** coins already in the world's money that the count up top has not been shown yet: bills in the air,
+   * and any a collector banked since the last look. the count shows the money less these */
+  function pending(w: World) {
+    let n = 0;
+    for (const f of flights) if (f.live) n += f.n;
+    for (const a of w.agents) {
+      const was = a.kind === "collector" ? seenBank.get(a.id) : undefined;
+      if (was !== undefined) n += Math.max(0, (a.banked ?? 0) - was);
+    }
+    return n;
+  }
+
+  return {
+    update, gain, ring, reset, pending, shown: () => ({ ...tally }), staffHolds: () => ({ ...staff }), careShown: () => ({ ...care }),
+    banking: () => ({ ...bank, flying: flights.filter((f) => f.live).length }),
+    dispose: () => flights.forEach((f) => f.el.remove()),
+  };
 }

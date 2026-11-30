@@ -71,17 +71,19 @@ export type StationDef =
     };
   /** an actor standing at `at` sends a finished follower out through `exit`: it pays, and earns a star */
 export type ReleaseDef = { id: string; kind: "release"; at: Pt; r: number; exit: Pt[]; every: number; pay: number; pileAt: Pt; look: string; prop: Rect };
-/** where a collector brings the desks' coins: it stands at `at` to put them in, they stack at `pileAt`
- * for the player to walk over like any other pile */
-export type SafeDef = { id: string; kind: "safe"; at: Pt; r: number; pileAt: Pt };
-/** purchased stages change only future work. rates remain content, not another saved ledger */
+/** purchased stages change only future work. rates remain content, not another saved ledger.
+ * on a ride, `every` is the wait between rides and `speed` how fast it drives */
 export interface StationTier {
   pad: string;
   every?: number;
   use?: number;
   servedRate?: number;
+  speed?: number;
 }
-export type AnyStation = (StationDef | ReleaseDef | SafeDef) & { tiers?: StationTier[] };
+export type AnyStation = (StationDef | ReleaseDef) & { tiers?: StationTier[] };
+/** something to look at, drawn at `at` once `pad` is bought: `look` is free text the skin understands.
+ * the engine never reads it, it walls nothing off and nobody uses it */
+export interface DecorDef { pad: string; look: string; at: Pt }
 
 export interface NeedDef {
   id: string;
@@ -186,6 +188,8 @@ export interface LevelDef {
   /** `cures` is what the nurse treats each kind with, a word the skin draws; a bump, or a kind not named, gets
    * the plain one the skin has */
   sick: { every: number; kinds: string[]; cures?: Record<string, string> };
+  /** what there is to look at once it is bought */
+  decor?: DecorDef[];
 }
 
 /** the nurse: where she is, the one she is treating (-1 for nobody) and seconds into that treatment */
@@ -229,8 +233,11 @@ export interface Agent {
   rest: number;
   t: number;
   carry: number;
-  /** coins a collector is taking to the safe: its own, so nothing that reads `carry` ever sees them */
+  /** coins a collector was taking to the old safe, on a save from before it banked: put in the bank on
+   * load, so always 0 in play */
   cash: number;
+  /** a collector's count of every coin it has put in the bank, so a screen can show each one going in */
+  banked?: number;
   path: Pt[];
   /** for a leader: where it has been, newest first, so followers walk the same way through doors */
   trail: Pt[];

@@ -918,6 +918,36 @@ a {
     translate: -50% -260%;
   }
 }
+/* a collector's money on its way to the count up top: a bill and what it carries, over everything */
+.bank-fly {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 30;
+  pointer-events: none;
+  will-change: transform;
+}
+.bank-fly[hidden] {
+  display: none;
+}
+.bank-fly b {
+  translate: -50% -50%;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  color: #ffffff;
+  font: 900 16px var(--font-display);
+  text-shadow: 0 2px 0 #3a2e2b, 1.5px 0 0 #3a2e2b, -1.5px 0 0 #3a2e2b, 0 -1.5px 0 #3a2e2b;
+  white-space: nowrap;
+}
+.bank-fly b::before {
+  content: "";
+  width: 17px;
+  height: 11px;
+  border-radius: 2px;
+  background: radial-gradient(ellipse 3px 2.4px, var(--bill-band) 95%, transparent) center no-repeat, var(--bill);
+  border: 2px solid #3a2e2b;
+}
 /* a pad just bought: a ring opens out from where it stood */
 .ring::before {
   content: "";

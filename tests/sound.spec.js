@@ -1,5 +1,5 @@
 import { test, expect } from "./fixtures.js";
-import { byId, inmates, line, queued, squabbleAt, state, untilSim, walkTo } from "./helpers.js";
+import { byId, inmates, line, queued, squabbleAt, state, untilSim, waitSim, walkTo } from "./helpers.js";
 
 // the music and the sounds, through a stand-in for web audio: it makes no noise,
 // it writes down every context made, every sound started, every suspend and resume.
@@ -99,19 +99,41 @@ test("music and sounds are on from the start, wait for the first tap, and the tu
   expect((await audio(page)).made).toBe(1);
 });
 
-test("a finger going down does not ask for sound, since no browser would give it; everything else does", async ({ page }) => {
+// #70: "whenever i join in the app its all no sound on me but then a second later its sound on again". she
+// walks by dragging, so her first touch is a finger held down and moved. sound used to be asked for only once
+// a finger lifted (and an ipad may refuse the lift of a drag), so a walk begun at launch was silent. now the
+// finger going down asks at once, and every touch after asks again until the audio runs
+test("a walk begun at launch asks for sound as the finger goes down, not only once it lifts", async ({ page }) => {
   await page.goto("/");
-  await page.evaluate(() => dispatchEvent(new PointerEvent("pointerdown", { pointerType: "touch" })));
-  await page.evaluate(() => dispatchEvent(new PointerEvent("pointerdown", { pointerType: "pen" })));
-  await page.waitForTimeout(100);
-  expect((await audio(page)).made).toBe(0);
+  await untilSim(page, (s) => s.steps > 5, 1, "the game to start");
+  expect(await audio(page)).toMatchObject({ made: 0, resumes: 0 });
+  // a finger down on the jail, held there for a second of game time: no lift yet
+  // (what reaches the page as a finger lands: a touch start and a touch pointer down, nothing lifted)
+  await page.evaluate(() => {
+    dispatchEvent(new Event("touchstart"));
+    dispatchEvent(new PointerEvent("pointerdown", { pointerType: "touch", isPrimary: true }));
+  });
+  await expect.poll(() => audio(page)).toMatchObject({ made: 1, state: "running" });
+  await waitSim(page, 1);
+  expect((await sound(page)).tune, "the tune is on under the walk").toBe(true);
+  // and the menu says so, never off
+  await page.click("#about");
+  await expect(page.locator("#music")).toHaveText("music: on");
+  await expect(page.locator("#sounds")).toHaveText("sounds: on");
+});
+
+test("every touch boundary asks for sound: a finger going down, of any kind, as well as lifting, a click and a key", async ({ page }) => {
   const asks = [
+    () => dispatchEvent(new PointerEvent("pointerdown", { pointerType: "touch" })),
+    () => dispatchEvent(new PointerEvent("pointerdown", { pointerType: "pen" })),
     () => dispatchEvent(new PointerEvent("pointerdown", { pointerType: "mouse" })),
+    () => dispatchEvent(new Event("touchstart")),
     () => dispatchEvent(new PointerEvent("pointerup", { pointerType: "touch" })),
     () => dispatchEvent(new Event("touchend")),
     () => dispatchEvent(new MouseEvent("click")),
     () => dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft" })),
   ];
+  await page.goto("/");
   for (const ask of asks) {
     await page.reload();
     expect((await audio(page)).made, String(ask)).toBe(0);

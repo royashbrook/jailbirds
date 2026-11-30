@@ -21,7 +21,7 @@ for(let n=0;n<2;n++)for(const seed of [37,71]){
   const facility=/^(kitchen|canteen|wash)[23]$/.test(p.id),cell=/tier[23]$/.test(p.id);
   if(facility||(mode==='rooms'&&cell)){w.bought.push(p.id);w.paid[p.id]=p.cost;}
  }
- const p=w.agents.find(a=>a.kind==='player');Object.assign(p,l.stations.find(s=>s.kind==='safe').pileAt);
+ const p=w.agents.find(a=>a.kind==='player');Object.assign(p,{x:220,y:785});
  w.ride={state:'away',x:-100,t:1};w.fightIn=l.fights.every;w.boost={x:0,y:0,here:false,t:l.boost.every};
  const visits={table1:0,table2:0,showers:0},messes={puddle:0,poop:0},seen=new Set();
  for(let i=0;i<600/DT;i++){

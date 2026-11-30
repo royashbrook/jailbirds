@@ -563,75 +563,66 @@ function withCollector(every = 1) {
   listen(w, every);
   return { w, h };
 }
-const safe = station("safe");
+const stamp = station("stamp");
 
-test("a collector gathering and putting coins in the safe is silent, and shows nothing", () => {
+// since #70 a collector banks what it picks up straight into the player's money. that is not the player's
+// pickup: it makes no pile or coin sound and no +n over the warden (the screen flies its own bill up)
+test("a collector banking piles and floor coins is silent, and shows nothing over the warden", () => {
   for (const every of [1, 15]) {
     const { w, h } = withCollector(every);
     const wallet = w.coins;
     w.piles.desk = 8;
     w.piles.stamp = 10;
-    let gathered = 0;
-    until(w, () => (gathered = Math.max(gathered, h.cash)) && (w.piles.safe ?? 0) === 18, 80, "both piles in the safe");
+    const home = station("c0");
+    for (let k = 0; k < 4; k++) w.floor.push({ x: home.coinAt.x + k * 4 - 6, y: home.coinAt.y, house: "c0" });
+    until(w, () => w.coins === wallet + 22, 80, "both piles and the floor coins in the bank");
     const heard = take(w), got = shown(w);
     assert.equal(sum(heard, "pile"), 0, "no pile cue for a collector's pile");
-    assert.equal(sum(heard, "coin"), 0);
+    assert.equal(sum(heard, "coin"), 0, "no coin cue for a collector's floor coins");
     assert.equal(got.coins, 0, "no +n");
-    assert.equal(w.coins, wallet);
-    assert.ok(gathered > 0);
+    assert.equal(h.banked, 22);
+    assert.deepEqual(w.floor, []);
   }
 });
 
-test("coins put in the safe and taken out by the player in one look: only what the player took", () => {
-  // the collector puts 6 in, then the player takes all 16, before anyone looks
-  const a = withCollector(1e9);
-  a.w.piles.safe = 10;
-  Object.assign(a.h, { x: safe.at.x, y: safe.at.y, path: [], cash: 6 });
-  const ear = ears.get(a.w);
-  ear.before = snap(a.w);
-  step(a.w, LEVELS, { x: 0, y: 0 });
-  assert.equal(a.w.piles.safe, 16, "in");
-  Object.assign(player(a.w), { x: safe.pileAt.x, y: safe.pileAt.y });
-  step(a.w, LEVELS, { x: 0, y: 0 });
-  assert.equal(a.w.piles.safe, 0, "and out");
-  assert.deepEqual(of(cues(ear.before, a.w, L), "pile"), [{ kind: "pile", n: 16 }]);
-  assert.equal(gains(ear.before, a.w).coins, 16);
-
-  // the player takes the 10 there were, then the collector puts in 15: the safe is fuller than before, still 10 were taken
-  const b = withCollector(1e9);
-  b.w.piles.safe = 10;
-  const eb = ears.get(b.w);
-  eb.before = snap(b.w);
-  const was = { x: player(b.w).x, y: player(b.w).y };
-  Object.assign(player(b.w), { x: safe.pileAt.x, y: safe.pileAt.y });
-  step(b.w, LEVELS, { x: 0, y: 0 });
-  Object.assign(player(b.w), was);
-  Object.assign(b.h, { x: safe.at.x, y: safe.at.y, path: [], cash: 15 });
-  step(b.w, LEVELS, { x: 0, y: 0 });
-  assert.equal(b.w.piles.safe, 15);
-  assert.deepEqual(of(cues(eb.before, b.w, L), "pile"), [{ kind: "pile", n: 10 }]);
-  assert.equal(gains(eb.before, b.w).coins, 10);
-
-  // the same step: the player takes the 10, then the collector puts its 6 in
+test("the player and a collector in one look: only what the player took is heard and shown", () => {
+  // the same step: the player takes the desk's 10, the collector banks the release desk's 9
   const c = withCollector(1e9);
-  c.w.piles.safe = 10;
+  c.w.piles.desk = 10;
+  c.w.piles.stamp = 9;
   const ec = ears.get(c.w);
   ec.before = snap(c.w);
-  Object.assign(c.h, { x: safe.at.x, y: safe.at.y, path: [], cash: 6 });
-  Object.assign(player(c.w), { x: safe.pileAt.x, y: safe.pileAt.y });
+  Object.assign(c.h, { x: stamp.pileAt.x, y: stamp.pileAt.y, path: [] });
+  Object.assign(player(c.w), { x: desk.pileAt.x, y: desk.pileAt.y });
   step(c.w, LEVELS, { x: 0, y: 0 });
-  assert.equal(c.w.coins - (ec.before.coins), 10);
-  assert.equal(c.w.piles.safe, 6);
+  assert.equal(c.w.coins - ec.before.coins, 19, "both in the money");
   assert.deepEqual(of(cues(ec.before, c.w, L), "pile"), [{ kind: "pile", n: 10 }]);
   assert.equal(gains(ec.before, c.w).coins, 10);
+  // and off the floor: the player picks up 2 by his feet while the collector banks 3 by a cell
+  const d = withCollector(1e9);
+  const home = station("c1"), me = player(d.w);
+  d.w.floor.push({ x: me.x, y: me.y, house: "" }, { x: me.x + 2, y: me.y, house: "" });
+  for (let k = 0; k < 3; k++) d.w.floor.push({ x: home.coinAt.x + k * 4, y: home.coinAt.y, house: "c1" });
+  Object.assign(d.h, { x: home.coinAt.x, y: home.coinAt.y, path: [] });
+  const ed = ears.get(d.w);
+  ed.before = snap(d.w);
+  step(d.w, LEVELS, { x: 0, y: 0 });
+  assert.equal(d.w.coins - ed.before.coins, 5);
+  assert.deepEqual(of(cues(ed.before, d.w, L), "coin"), [{ kind: "coin", n: 2 }]);
+  assert.equal(gains(ed.before, d.w).coins, 2);
 });
 
-test("the player's own pickups sound as they did: a desk pile, the safe, and coins off the floor", () => {
+test("the player's own pickups sound as they did: a desk pile, and coins off the floor", () => {
   const { w } = withCollector();
-  w.piles.safe = 7;
+  w.piles.desk = 5;
   take(w);
   shown(w);
-  go(w, safe.pileAt);
-  assert.deepEqual(of(take(w), "pile"), [{ kind: "pile", n: 7 }]);
-  assert.equal(shown(w).coins, 7);
+  go(w, desk.pileAt);
+  assert.deepEqual(of(take(w), "pile"), [{ kind: "pile", n: 5 }]);
+  assert.equal(shown(w).coins, 5);
+  // two coins lying loose are not worth a collector's walk, so they wait for the player
+  w.floor.push({ x: HALL.x, y: HALL.y, house: "" }, { x: HALL.x + 3, y: HALL.y, house: "" });
+  go(w, HALL);
+  assert.equal(sum(take(w), "coin"), 2, "one coin cue for each picked up, as he walks onto them");
+  assert.equal(shown(w).coins, 2);
 });

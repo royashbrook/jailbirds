@@ -448,7 +448,8 @@ test("escorts, the collector and the rest work step for step the same with a rio
     step(a, LEVELS, STILL);
     step(b, LEVELS, STILL);
     if (a.agents.some((x) => x.state === "follow" && a.agents.find((e) => e.id === x.leader)?.kind === "escort")) saw.led = true;
-    if (a.agents.some((x) => x.kind === "collector" && x.cash > 0)) saw.cash = true;
+    // the collector banks what it picks up (#70): it has worked once its count has gone up
+    if (a.agents.some((x) => x.kind === "collector" && x.banked > 0)) saw.cash = true;
     if (i % 30 === 0) assert.equal(others(a), others(b), `the same at step ${i}`);
   }
   assert.equal(others(a), others(b));
