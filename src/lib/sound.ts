@@ -107,7 +107,8 @@ export function mixer(ctx: BaseAudioContext) {
   return { music, sfx, level: MUSIC };
 }
 
-export function createSound<K extends string>(score: Score<K>, on: { music: boolean; sfx: boolean }) {
+/** `running` is told each time the audio runs as wanted */
+export function createSound<K extends string>(score: Score<K>, on: { music: boolean; sfx: boolean }, running?: () => void) {
   let music = on.music, sfx = on.sfx, hidden = false;
   let ctx: AudioContext | null = null;
   let bus: ReturnType<typeof mixer> | null = null;
@@ -119,13 +120,15 @@ export function createSound<K extends string>(score: Score<K>, on: { music: bool
   let voices: { source: AudioScheduledSourceNode; end: number }[] = [];
   let hushed = false;
   let hello: Cue<K> | null = null;
+  /** the audio has run at least once */
+  let ran = false;
   const last = new Map<K, number>(), chains = new Map<K, number>();
   const heard: Record<string, number> = {};
 
   const wanted = () => (music || sfx) && !hidden;
   const never = () => {};
 
-  /** the audio is made on the first touch that wants it, never before */
+  /** the audio is made the first time it is asked for while wanted, never before */
   function ensure() {
     if (ctx || !wanted()) return ctx;
     const scope = globalThis as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext };
@@ -137,7 +140,13 @@ export function createSound<K extends string>(score: Score<K>, on: { music: bool
       return null;
     }
     bus = mixer(ctx);
-    ctx.onstatechange = settle;
+    const made = ctx;
+    made.onstatechange = () => {
+      // webkit can hold the audio up as the page opens and call it interrupted. before it has ever run that is
+      // not a no, so it is asked once more. an interruption later (a call, say) is the browser's to end
+      if ((made.state as string) === "interrupted" && !ran && wanted()) made.resume().then(settle, never);
+      settle();
+    };
     return ctx;
   }
   /** ask for the audio to run. a no is not remembered: the next touch asks again */
@@ -161,11 +170,13 @@ export function createSound<K extends string>(score: Score<K>, on: { music: bool
       stopCues(true);
       return;
     }
+    ran = true;
     if (music) startTune();
     else stopTune(false);
     if (!sfx) stopCues(false);
     if (hello) play(hello, 0);
     hello = null;
+    running?.();
   }
 
   function startTune() {
@@ -251,6 +262,8 @@ export function createSound<K extends string>(score: Score<K>, on: { music: bool
   return {
     /** call on every touch, click and key */
     wake,
+    /** sound is wanted and the audio is there, but not running: it was asked and the browser said no, for now */
+    waiting: () => wanted() && ctx !== null && ctx.state !== "running",
     /** what just happened, to be heard now. dropped while the audio is not running: a late sound is a wrong one */
     cues(list: readonly Cue<K>[]) {
       if (!sfx || hidden || !ctx || ctx.state !== "running") return;

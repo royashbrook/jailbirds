@@ -1,11 +1,13 @@
 import { test, expect } from "./fixtures.js";
-import { byId, inmates, line, queued, squabbleAt, state, untilSim, waitSim, walkTo } from "./helpers.js";
+import { byId, inmates, line, me, queued, squabbleAt, state, untilSim, waitSim, walkTo } from "./helpers.js";
 
 // the music and the sounds, through a stand-in for web audio: it makes no noise,
 // it writes down every context made, every sound started, every suspend and resume.
 // what the player does with it is tests/sound.test.mjs; this is the page's wiring.
+// it is a browser that starts sound only on a touch, as an ipad does: the game's ask as it opens is
+// refused, so here the tap to play screen (#70) comes up a moment after the page opens.
 function fakeAudio() {
-  const log = { made: 0, starts: 0, suspends: 0, resumes: 0, state: "none" };
+  const log = { made: 0, starts: 0, suspends: 0, resumes: 0, state: "none", refuse: false };
   window.__audio = log;
   const param = (v = 0) => {
     const p = { value: v };
@@ -28,6 +30,10 @@ function fakeAudio() {
     }
     resume() {
       log.resumes++;
+      // sound starts only while an event is handled (a touch, a click, a key, coming back into sight), never as
+      // the page opens; and `refuse` is a browser that will not start it on this touch, as an ipad on a drag.
+      // asked then, it never answers
+      if (!window.event || log.refuse) return new Promise(() => {});
       this.state = log.state = "running";
       return Promise.resolve();
     }
@@ -69,6 +75,13 @@ async function tapJail(page) {
   const box = await page.locator("#jail").boundingBox();
   await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
 }
+const screen = (page) => page.locator("#tap-to-play");
+/** the tap to play screen is up: one tap on it, and it is gone */
+async function tapToPlay(page) {
+  await expect(screen(page)).toBeVisible();
+  await tapJail(page);
+  await expect(screen(page)).toBeHidden();
+}
 const setHidden = (page, hidden) =>
   page.evaluate((h) => {
     Object.defineProperty(document, "hidden", { configurable: true, get: () => h });
@@ -83,8 +96,9 @@ test.beforeEach(async ({ page }) => {
 test("music and sounds are on from the start, wait for the first tap, and the tune plays on under a sheet", async ({ page }) => {
   await page.goto("/");
   await untilSim(page, (s) => s.steps > 30, 2, "the game to run a while");
-  expect(await audio(page)).toMatchObject({ made: 0, starts: 0 });
-  expect(await sound(page)).toMatchObject({ music: true, sfx: true, state: "none", tune: false, steps: 0, pace: 1, trouble: false });
+  // asked for once as the page opens (#70), and refused here: no touch yet, nothing sounds
+  expect(await audio(page)).toMatchObject({ made: 1, resumes: 1, starts: 0, state: "suspended" });
+  expect(await sound(page)).toMatchObject({ music: true, sfx: true, state: "suspended", tune: false, steps: 0, pace: 1, trouble: false });
   await tapJail(page);
   await expect.poll(() => sound(page).then((s) => s.tune)).toBe(true);
   expect(await audio(page)).toMatchObject({ made: 1, state: "running" });
@@ -106,7 +120,7 @@ test("music and sounds are on from the start, wait for the first tap, and the tu
 test("a walk begun at launch asks for sound as the finger goes down, not only once it lifts", async ({ page }) => {
   await page.goto("/");
   await untilSim(page, (s) => s.steps > 5, 1, "the game to start");
-  expect(await audio(page)).toMatchObject({ made: 0, resumes: 0 });
+  expect(await audio(page)).toMatchObject({ made: 1, resumes: 1, starts: 0, state: "suspended" });
   // a finger down on the jail, held there for a second of game time: no lift yet
   // (what reaches the page as a finger lands: a touch start and a touch pointer down, nothing lifted)
   await page.evaluate(() => {
@@ -136,10 +150,95 @@ test("every touch boundary asks for sound: a finger going down, of any kind, as 
   await page.goto("/");
   for (const ask of asks) {
     await page.reload();
-    expect((await audio(page)).made, String(ask)).toBe(0);
+    expect(await audio(page), String(ask)).toMatchObject({ made: 1, resumes: 1, starts: 0, state: "suspended" });
     await page.evaluate(ask);
     await expect.poll(() => audio(page), String(ask)).toMatchObject({ made: 1, state: "running" });
   }
+});
+
+// #70, tested on her ipad: a drag or its lift never starts sound there, only a tap does (webkit bug 248265). so
+// while sound is wanted and the audio waits for a touch, a tap to play screen asks for that one tap
+test("with sound wanted and the audio waiting, a tap to play screen covers everything; one tap starts the sound, takes it away and presses nothing under it", async ({ page }) => {
+  await page.goto("/");
+  await expect(screen(page)).toBeVisible();
+  await expect(screen(page)).toContainText("tap to play!");
+  const { width, height } = page.viewportSize();
+  expect(await screen(page).boundingBox()).toEqual({ x: 0, y: 0, width, height });
+  expect(await audio(page)).toMatchObject({ made: 1, resumes: 1, starts: 0, state: "suspended" });
+  // the tap lands right over the menu button
+  const menu = await page.locator("#about").boundingBox();
+  await page.touchscreen.tap(menu.x + menu.width / 2, menu.y + menu.height / 2);
+  await expect(screen(page)).toBeHidden();
+  await expect.poll(() => sound(page).then((s) => s.tune)).toBe(true);
+  expect(await audio(page)).toMatchObject({ made: 1, state: "running" });
+  await expect(page.locator("dialog")).toHaveCount(0);
+  // and it stays away
+  await waitSim(page, 1);
+  await expect(screen(page)).toBeHidden();
+});
+
+test("music alone or sounds alone bring up the tap to play screen; with both off it never shows and no audio is made", async ({ page }) => {
+  await keep(page, { music: true, sfx: false });
+  await page.goto("/");
+  await expect(screen(page)).toBeVisible();
+  await keep(page, { music: false, sfx: true });
+  await page.reload();
+  await expect(screen(page)).toBeVisible();
+  await keep(page, { music: false, sfx: false });
+  await page.reload();
+  await waitSim(page, 2);
+  await expect(screen(page)).toHaveCount(0);
+  expect(await audio(page)).toMatchObject({ made: 0, resumes: 0 });
+});
+
+test("a drag on the tap to play screen walks nobody", async ({ page }) => {
+  // this browser, like her ipad, will not start sound on a drag
+  await page.addInitScript(() => (window.__audio.refuse = true));
+  await page.goto("/");
+  await expect(screen(page)).toBeVisible();
+  const from = await me(page);
+  const box = await page.locator("#jail").boundingBox();
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 60, y, { steps: 3 });
+  await waitSim(page, 1);
+  await expect(screen(page), "the drag did not start the sound, so the screen is still up").toBeVisible();
+  const held = await me(page);
+  await page.mouse.up();
+  await waitSim(page, 0.5);
+  const after = await me(page);
+  expect([held.x, held.y]).toEqual([from.x, from.y]);
+  expect([after.x, after.y]).toEqual([from.x, from.y]);
+  expect((await audio(page)).state).toBe("suspended");
+});
+
+test("back from the home screen: the tap to play screen comes back if the sound did not, and not if it did", async ({ page }) => {
+  await page.goto("/");
+  await tapToPlay(page);
+  await expect.poll(() => sound(page).then((s) => s.tune)).toBe(true);
+  // away and back, and this time the browser will not start the sound without a tap
+  await page.evaluate(() => (window.__audio.refuse = true));
+  await setHidden(page, true);
+  expect(await audio(page)).toMatchObject({ state: "suspended", suspends: 1 });
+  await setHidden(page, false);
+  await expect(screen(page)).toBeVisible();
+  await page.evaluate(() => (window.__audio.refuse = false));
+  await tapToPlay(page);
+  await expect.poll(() => sound(page).then((s) => s.tune)).toBe(true);
+  // away and back again, and the sound comes back by itself: the screen never shows, not even for a moment
+  await page.evaluate(() => {
+    window.__shown = 0;
+    new MutationObserver(() => {
+      if (document.getElementById("tap-to-play")) window.__shown++;
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await setHidden(page, true);
+  await setHidden(page, false);
+  await expect.poll(() => sound(page).then((s) => s.tune)).toBe(true);
+  await waitSim(page, 1);
+  expect(await page.evaluate(() => window.__shown)).toBe(0);
+  await expect(screen(page)).toHaveCount(0);
 });
 
 test("with sounds alone a check-in at the desk is heard and no tune plays; sounds off, and nothing more is", async ({ page }) => {
@@ -147,6 +246,8 @@ test("with sounds alone a check-in at the desk is heard and no tune plays; sound
   await page.goto("/");
   const s0 = await untilSim(page, (s) => queued(s).length === 3, 20, "the first bus to queue up");
   const first = queued(s0).map((a) => a.id);
+  // this browser waits for a touch, so the tap to play screen is up: she taps it, then walks
+  await tapToPlay(page);
   await walkTo(page, CORRIDOR);
   await walkTo(page, DESK);
   await untilSim(page, (s) => first.every((id) => byId(s, id)?.state === "ready"), 5, "the first three checked in");

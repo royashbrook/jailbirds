@@ -133,6 +133,73 @@ test("nothing is made before the first touch, and coming back into sight is not 
   assert.equal(r.resumes, 1, "running audio is not asked again");
 });
 
+// #70: the game asks for sound as it opens. a browser that says no until a tap (her ipad) leaves the audio
+// waiting, and the tap to play screen asks for that tap; once the audio runs the page is told
+test("asked and refused, the audio waits and says so; let through, it runs and the page is told", async (t) => {
+  const r = rig(t);
+  r.refuse = true;
+  let told = 0;
+  const s = createSound(TOY, { music: true, sfx: true }, () => told++);
+  assert.equal(s.waiting(), false, "nothing made, nothing to wait on");
+  s.wake();
+  assert.equal(r.made, 1);
+  assert.equal(r.resumes, 1);
+  assert.equal(s.report().state, "suspended");
+  assert.equal(s.waiting(), true);
+  assert.equal(told, 0);
+  r.pass(1);
+  assert.equal(r.starts.length, 0, "nothing sounds while it waits");
+  r.refuse = false;
+  s.wake();
+  await r.flush();
+  assert.equal(s.report().state, "running");
+  assert.equal(s.waiting(), false);
+  assert.ok(told >= 1, "running is told");
+  assert.equal(s.report().tune, true);
+  assert.equal(r.made, 1, "one audio for the life of the page");
+});
+
+test("audio the browser interrupts as the page opens is asked once more, and runs if let", async (t) => {
+  const r = rig(t);
+  r.refuse = true;
+  const s = createSound(TOY, { music: true, sfx: false });
+  s.wake();
+  assert.equal(r.resumes, 1);
+  r.refuse = false;
+  r.ctx.state = "interrupted";
+  r.ctx.onstatechange();
+  assert.equal(r.resumes, 2);
+  await r.flush();
+  assert.equal(s.report().state, "running");
+  assert.equal(s.report().tune, true);
+  // once it has run, an interruption (a call, say) is the browser's to end
+  r.ctx.state = "interrupted";
+  r.ctx.onstatechange();
+  assert.equal(r.resumes, 2);
+  assert.equal(s.report().tune, false);
+});
+
+test("with both switches off nothing waits, and nor does a page out of sight", (t) => {
+  const r = rig(t);
+  const off = createSound(TOY, { music: false, sfx: false });
+  off.wake();
+  assert.equal(r.made, 0);
+  assert.equal(off.waiting(), false);
+  r.refuse = true;
+  const s = createSound(TOY, { music: true, sfx: true });
+  s.wake();
+  assert.equal(s.waiting(), true);
+  s.quiet(true);
+  assert.equal(s.waiting(), false, "out of sight nothing is wanted");
+  // back in sight it asks again, and a browser that says no until a touch leaves it waiting
+  s.quiet(false);
+  assert.equal(s.waiting(), true);
+  r.refuse = false;
+  s.quiet(true);
+  s.quiet(false);
+  assert.equal(s.waiting(), false, "one that says yes is running again");
+});
+
 test("a cue is heard at once, on the cue bus, and no tune plays with music off", (t) => {
   const r = rig(t);
   const s = createSound(TOY, { music: false, sfx: true });

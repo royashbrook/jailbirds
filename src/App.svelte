@@ -132,13 +132,33 @@
   const seenOf = (w: World) => ({ rank: w.rank, settled: w.settled, picked: w.picked.n, paid: w.took.rank });
   let seen = seenOf(world);
   // music and sounds: both on unless someone turned them off, each with its own
-  // switch. nothing is heard before the first touch, the browser sees to that
+  // switch. the game asks for them as it opens; a browser that wants a touch first says no
   const SOUND = "jailbirds:sound";
   const kept = readJson<{ music?: unknown; sfx?: unknown }>(SOUND, {});
   const on = { music: kept.music !== false, sfx: kept.sfx !== false };
   let music = $state(on.music);
   let sounds = $state(on.sfx);
-  const sound = createSound(SCORE, on);
+  // an ipad starts sound on a tap, never on a drag or its lift (webkit bug 248265), and she walks by
+  // dragging. so when sound is wanted and the audio still is not running a moment after the game opens or
+  // comes back into sight, a big screen asks for one tap. where the audio runs by itself it never shows
+  const MOMENT = 500;
+  let tapToPlay = $state(false);
+  let askTimer: ReturnType<typeof setTimeout> | undefined;
+  // running, however it came about: the screen goes a little after, so the rest of a tap that started the
+  // sound still lands on it and never on what is underneath
+  const sound = createSound(SCORE, on, () => {
+    clearTimeout(askTimer);
+    askTimer = setTimeout(() => (tapToPlay = false), 300);
+  });
+  function askSoon() {
+    clearTimeout(askTimer);
+    askTimer = setTimeout(() => (tapToPlay = sound.waiting()), MOMENT);
+  }
+  /** the tap itself asks for sound, inside its own click, so the browser counts it */
+  function play() {
+    sound.wake();
+    tapToPlay = false;
+  }
   // how the jail looked when it was last listened to
   let before = snap(world);
   function setMusic(v: boolean) {
@@ -487,13 +507,24 @@
     last = 0;
     if (document.hidden) saveNow();
     sound.quiet(document.hidden);
+    back();
   };
   const pagehide = () => {
     saveNow();
     sound.quiet(true);
   };
-  // back from the page cache, where pagehide left it quiet
-  const pageshow = () => sound.quiet(document.hidden);
+  // back from the page cache, where pagehide left it quiet. a page that has just opened gets a pageshow too:
+  // that one asks nothing, its sound was asked for as it mounted
+  const pageshow = (e: PageTransitionEvent) => {
+    if (!e.persisted) return;
+    sound.quiet(document.hidden);
+    back();
+  };
+  /** in sight again, from the home screen or another app: the screen asks for a tap if the sound did not come back by itself */
+  function back() {
+    if (document.hidden) clearTimeout(askTimer);
+    else askSoon();
+  }
   // a browser lets sound start only on a touch, a click or a key, and may say no to any one of them, so
   // every one asks, the finger going down first. she walks by dragging, so her first touch is a finger
   // held down and moved: asking only once it lifted kept the game silent for that whole first walk, and
@@ -543,6 +574,9 @@
     addEventListener("storage", onStorage);
     addEventListener("pageshow", pageshow);
     for (const type of WAKES) addEventListener(type, wake, { capture: true, passive: true });
+    // asked once as the game opens, the same as a touch
+    sound.wake();
+    askSoon();
     dark = matchMedia("(prefers-color-scheme: dark)");
     dark.addEventListener("change", repaint);
     repaint();
@@ -557,6 +591,7 @@
     observer?.disconnect();
     dark?.removeEventListener("change", repaint);
     cancelAnimationFrame(raf);
+    clearTimeout(askTimer);
     sound.quiet(true);
     view?.dispose();
     overlay?.dispose();
@@ -630,6 +665,17 @@
 </main>
 
 {#if updateReady}<button class="update" onclick={applyUpdate}>new version, tap to load</button>{/if}
+
+<!-- over everything, so the tap lands here: it walks nobody and presses nothing underneath -->
+{#if tapToPlay}
+  <button id="tap-to-play" class="tap-to-play" onclick={play}>
+    <span class="card tap-card">
+      <span class="title">{@html wordmark}</span>
+      <svg class="tap-go" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" /><path d="M9.5 7.5l7 4.5-7 4.5z" /></svg>
+      <span class="tap-word">tap to play!</span>
+    </span>
+  </button>
+{/if}
 
 {#if sheet}
   <dialog bind:this={dialog} class="sheet" class:camera-sheet={sheet === "camera"} onclose={closeSheet} onpointerdown={grabDown} onpointermove={grabMove} onpointerup={grabUp} onpointercancel={grabUp}>
