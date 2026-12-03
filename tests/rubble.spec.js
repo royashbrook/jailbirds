@@ -1,5 +1,5 @@
 import { test, expect } from "./fixtures.js";
-import { byId, state, untilSim, waitFrames, waitSim, walkTo } from "./helpers.js";
+import { byId, seedOnce, state, untilSim, waitFrames, waitSim, walkTo } from "./helpers.js";
 import { create } from "../src/engine/sim.ts";
 import { LEVELS } from "../src/content/jail.ts";
 
@@ -56,11 +56,7 @@ async function ownPage(browser, baseURL, w) {
 const mine = (p) => p.evaluate(() => sessionStorage.getItem("first") === "empty");
 /** a map record with both jails open, put in once, so a reload loads what the game saved since */
 async function seedMapOnce(page, w) {
-  await page.goto("/manifest.json");
-  await page.evaluate((raw) => {
-    localStorage.clear();
-    localStorage.setItem("jailbirds:map", raw);
-  }, JSON.stringify({ v: 1, gen: 1, active: "jail1", unlocked: ["jail1", "jail2"], worlds: { jail1: w } }));
+  await seedOnce(page, { "jailbirds:map": JSON.stringify({ v: 1, gen: 1, active: "jail1", unlocked: ["jail1", "jail2"], worlds: { jail1: w } }) });
 }
 
 test("paying a clear cell pad opens the cell the moment it is paid: two beds, its toilet, charged once", async ({ page, browserName }) => {

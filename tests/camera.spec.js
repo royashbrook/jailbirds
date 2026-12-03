@@ -1,5 +1,5 @@
 import { test, expect } from "./fixtures.js";
-import { state, untilSim, waitFrames, waitSim } from "./helpers.js";
+import { seedOnce, state, untilSim, waitFrames, waitSim } from "./helpers.js";
 import { create } from "../src/engine/sim.ts";
 import { LEVELS } from "../src/content/jail.ts";
 
@@ -15,8 +15,7 @@ test("live camera preview pauses the jail, persists separately and resets", asyn
   const raw = JSON.stringify(legacy);
   // seed once on the same origin without loading the app. an init script
   // would overwrite progress on reload and hide a broken preservation path.
-  await page.goto("/manifest.json");
-  await page.evaluate(value => localStorage.setItem("jailbirds:save", value), raw);
+  await seedOnce(page, { "jailbirds:save": raw });
   await page.goto("/");
   await waitFrames(page, 5);
   await open(page);
