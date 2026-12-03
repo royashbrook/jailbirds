@@ -253,17 +253,18 @@ export function createSound<K extends string>(score: Score<K>, on: { music: bool
     if (wanted()) run(ctx);
     else settle();
   }
-  /** a touch: the only moment a browser lets sound start */
+  /** an ask: the page opening, or a touch, the moment most browsers want before sound may start */
   function wake() {
     ensure();
     turn();
   }
 
   return {
-    /** call on every touch, click and key */
+    /** call as the page opens, and on every touch, click and key */
     wake,
-    /** sound is wanted and the audio is there, but not running: it was asked and the browser said no, for now */
-    waiting: () => wanted() && ctx !== null && ctx.state !== "running",
+    /** sound is wanted and the audio is there, but not running: it was asked and the browser said no, for now.
+     * closed audio never runs again, so no tap could help it */
+    waiting: () => wanted() && ctx !== null && ctx.state !== "running" && ctx.state !== "closed",
     /** what just happened, to be heard now. dropped while the audio is not running: a late sound is a wrong one */
     cues(list: readonly Cue<K>[]) {
       if (!sfx || hidden || !ctx || ctx.state !== "running") return;

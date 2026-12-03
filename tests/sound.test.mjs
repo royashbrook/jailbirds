@@ -116,7 +116,7 @@ test("with both switches off no audio is ever made", (t) => {
   assert.equal(s.report().state, "none");
 });
 
-test("nothing is made before the first touch, and coming back into sight is not a touch", (t) => {
+test("nothing is made before it is first asked for (the page asks as it opens), and coming back into sight is not an ask", (t) => {
   const r = rig(t);
   const s = createSound(TOY, { music: true, sfx: true });
   s.cues([tap]);
@@ -573,6 +573,7 @@ test("audio the phone interrupted is asked to run again, and a closed one is lef
   assert.equal(r.resumes, 1);
   s.cues([tap]);
   assert.equal(r.starts.length, 0);
+  assert.equal(s.waiting(), false, "no tap can bring closed audio back, so none is asked for");
 });
 
 test("audio that stops by itself stops the tune, and it starts again when the audio does", (t) => {

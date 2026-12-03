@@ -22,6 +22,29 @@ export function quiet() {
       return gain;
     },
   });
+  // and a test browser is one that lets a page start its sound by itself: the audio says it is running as soon
+  // as it is made, in every engine, however slow the engine is to start it. so the tap to play screen (#70)
+  // never comes up under a test, which drags from the moment the page opens. audio the page puts to sleep
+  // says so until the page asks again. tests/sound.spec.js swaps in its own audio, a browser that waits for a tap
+  const state = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, "state").get;
+  const { suspend, resume } = AudioContext.prototype;
+  const asleep = new WeakSet();
+  Object.defineProperty(AudioContext.prototype, "state", {
+    configurable: true,
+    get() {
+      const s = state.call(this);
+      return s === "closed" || asleep.has(this) ? s : "running";
+    },
+  });
+  AudioContext.prototype.suspend = function (...args) {
+    asleep.add(this);
+    return suspend.apply(this, args);
+  };
+  AudioContext.prototype.resume = function (...args) {
+    asleep.delete(this);
+    resume.apply(this, args).catch(() => {});
+    return Promise.resolve();
+  };
   // what reaches the silent gains, and anything that still reaches the speakers some other way, is
   // counted, so a test can show a page played and made no sound
   const connect = AudioNode.prototype.connect;

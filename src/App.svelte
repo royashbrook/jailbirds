@@ -140,7 +140,9 @@
   let sounds = $state(on.sfx);
   // an ipad starts sound on a tap, never on a drag or its lift (webkit bug 248265), and she walks by
   // dragging. so when sound is wanted and the audio still is not running a moment after the game opens or
-  // comes back into sight, a big screen asks for one tap. where the audio runs by itself it never shows
+  // comes back into sight, a big screen over the jail asks for one tap. where the audio runs by itself it
+  // never shows. the moment is a wait because a browser never says no out loud: by the web audio spec an ask
+  // it will not grant just stays unanswered. audio that runs before then calls the wait off
   const MOMENT = 500;
   let tapToPlay = $state(false);
   let askTimer: ReturnType<typeof setTimeout> | undefined;
@@ -154,7 +156,8 @@
     clearTimeout(askTimer);
     askTimer = setTimeout(() => (tapToPlay = sound.waiting()), MOMENT);
   }
-  /** the tap itself asks for sound, inside its own click, so the browser counts it */
+  /** the window's own click listener (WAKES) has asked for sound inside this tap already; asking here too
+   * keeps the screen's tap an ask even if that list changes. it goes whether or not the sound starts */
   function play() {
     sound.wake();
     tapToPlay = false;
@@ -404,7 +407,7 @@
     return { x: e.clientX - box.left, y: e.clientY - box.top };
   }
   function down(e: PointerEvent) {
-    if (pointer !== null || sheet || !canvasEl) return;
+    if (pointer !== null || sheet || tapToPlay || !canvasEl) return;
     pointer = e.pointerId;
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
     const p = local(e);
@@ -435,7 +438,8 @@
   };
   function keydown(e: KeyboardEvent) {
     const k = KEYS[e.key];
-    if (!k || sheet) return;
+    // the tap to play screen holds the walk keys as it holds a finger: the key still asks for sound
+    if (!k || sheet || tapToPlay) return;
     e.preventDefault();
     keys.add(k);
     tapped.add(k);
@@ -653,6 +657,17 @@
     {#if noGl}<p class="nogl" role="status">this browser cannot draw the jail in 3d</p>{/if}
     {#if boosted > 0}<div class="zoom" id="boost">zoom! {boosted}s</div>{/if}
     {#key cheerKey}{#if cheer}<div class="cheer" role="status">{cheer}</div>{/if}{/key}
+    <!-- over the jail, so the tap lands here and walks nobody. the buttons below stay free: a tap there
+         asks for sound too, and the screen goes once it runs -->
+    {#if tapToPlay}
+      <button id="tap-to-play" class="tap-to-play" onclick={play}>
+        <span class="tap-card">
+          <span class="tap-logo">{@html wordmark}</span>
+          <svg class="tap-go" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" /><path d="M9.5 7.5l7 4.5-7 4.5z" /></svg>
+          <span class="tap-word">tap to play!</span>
+        </span>
+      </button>
+    {/if}
   </div>
   <footer class="foot">
     <p class="tip" id="tip">{#if !saved}<span class="warn">this browser is not saving your jail</span>{:else}{tip}{/if}</p>
@@ -665,17 +680,6 @@
 </main>
 
 {#if updateReady}<button class="update" onclick={applyUpdate}>new version, tap to load</button>{/if}
-
-<!-- over everything, so the tap lands here: it walks nobody and presses nothing underneath -->
-{#if tapToPlay}
-  <button id="tap-to-play" class="tap-to-play" onclick={play}>
-    <span class="card tap-card">
-      <span class="title">{@html wordmark}</span>
-      <svg class="tap-go" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" /><path d="M9.5 7.5l7 4.5-7 4.5z" /></svg>
-      <span class="tap-word">tap to play!</span>
-    </span>
-  </button>
-{/if}
 
 {#if sheet}
   <dialog bind:this={dialog} class="sheet" class:camera-sheet={sheet === "camera"} onclose={closeSheet} onpointerdown={grabDown} onpointermove={grabMove} onpointerup={grabUp} onpointercancel={grabUp}>
