@@ -1,5 +1,5 @@
 import { test, expect } from "./fixtures.js";
-import { state, waitSim } from "./helpers.js";
+import { seedOnce, state, waitSim } from "./helpers.js";
 import { create } from "../src/engine/sim.ts";
 import { LEVELS } from "../src/content/jail.ts";
 
@@ -23,8 +23,7 @@ function watch(page) {
 test("the next jail pad opens desert rock: later, go there, come back, and a reload keeps it all", async ({ page }) => {
   const raw = oldSave();
   // seeded once, before the game opens, the way an old device has it
-  await page.goto("/manifest.json");
-  await page.evaluate((v) => localStorage.setItem("jailbirds:save", v), raw);
+  await seedOnce(page, { "jailbirds:save": raw });
   // watched from the game on: webkit shows the json with a style of its own, which the live
   // site's content policy refuses, and that is the viewer's error, not the game's
   const errors = watch(page);

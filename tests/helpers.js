@@ -8,6 +8,24 @@ export const byId = (s, id) => s.agents.find((a) => a.id === id);
 export const queued = (s) => inmates(s).filter((a) => a.state === "queue");
 export const line = (s) => s.agents.filter((a) => a.leader === s.agents[0].id && a.state === "follow");
 
+/** put storage in once, before the game opens, the way an old device has it: from a page of the game's own
+ * origin that is not the game (its manifest), opened beside the test's page and closed before this returns,
+ * so nothing from it can reach a watch on the test's page. full chromium asks a json page for /favicon.ico,
+ * the site has none, and that 404 came in after a test had started watching (#70). once, not an init script,
+ * so a reload loads what the game saved since. the origin's storage is cleared first */
+export async function seedOnce(page, items) {
+  const seeder = await page.context().newPage();
+  try {
+    await seeder.goto("/manifest.json");
+    await seeder.evaluate((items) => {
+      localStorage.clear();
+      for (const [key, value] of Object.entries(items)) localStorage.setItem(key, value);
+    }, items);
+  } finally {
+    await seeder.close();
+  }
+}
+
 /** a squabble at `at` the way an old save holds one: two residents of the first cell squabbling, and
  * the alert naming them. a saved squabble that names nobody squabbling is dropped as it loads, so a
  * test that wants one on screen seeds both. gives the save's new nextId, alert and everyone but the
