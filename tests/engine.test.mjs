@@ -231,11 +231,13 @@ test("no bed: the desk stops checking in until a cell is bought", () => {
   until(w, () => count(w, "ready") === 2, 5, "check-ins again");
 });
 
-/** lead the one checked in and waiting at the desk to the free bed in the second cell */
-function leadToBed(w) {
+/** lead the one checked in and waiting at the desk to the free bed in the second cell. `led` looks at the
+ * world once they follow, on the way */
+function leadToBed(w, led = () => {}) {
   const ready = inmates(w).find((a) => a.state === "ready");
   go(w, { x: ready.x, y: ready.y });
   until(w, () => line(w).length === 1, 2, "the checked-in one to join");
+  led();
   go(w, station("c1").at);
   until(w, () => ready.house === "c1", 2, "the checked-in one to take the bed");
   go(w, HALL);
@@ -252,9 +254,25 @@ test("a bed promised to someone still at the desk is not a missing bed: lead the
   assert.ok(count(w, "queue") > 0);
   assert.ok(!noBed(w, L), "no \"no beds!\" over the desk while someone checked in waits to be led");
   assert.equal(say(w), "stand by the checked-in birds to lead them");
-  leadToBed(w);
+  leadToBed(w, () => {
+    // and on the way to it with him, the bed is still theirs, not missing
+    assert.ok(!noBed(w, L), "no \"no beds!\" over the desk while the warden leads them to their bed");
+    assert.equal(say(w), "lead them to a cell with a free bed");
+  });
   assert.ok(noBed(w, L));
   assert.equal(say(w), "no free beds! unlock another cell");
+});
+
+test("every spot by the desk taken and a bed still free: the hint says lead them, not stand at the desk", () => {
+  const w = restore(JSON.stringify({ ...create(LEVELS, 0, 7), bought: ["cell3"] }), LEVELS);
+  go(w, desk.at);
+  until(w, () => count(w, "ready") === desk.out.length && count(w, "queue") > 0, 60, "every spot by the desk taken, more in the queue");
+  wait(w, 2);
+  // the desk has stopped: nobody more is checked in while every spot by it is taken, though beds are free
+  assert.equal(count(w, "ready"), desk.out.length);
+  assert.ok(freeBeds(w, L) > 0);
+  assert.ok(count(w, "queue") > 0);
+  assert.equal(say(w), "stand by the checked-in birds to lead them");
 });
 
 test("served their time: led to the release desk, a star, a pile, a level up with a reward", () => {

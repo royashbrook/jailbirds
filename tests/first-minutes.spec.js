@@ -1,7 +1,7 @@
 import { test, expect } from "./fixtures.js";
 import { seedOnce, state, untilSim, waitFrames } from "./helpers.js";
 import { LEVELS } from "../src/content/jail.ts";
-import { create, route } from "../src/engine/sim.ts";
+import { boostMult, create, DT, restore, route, step } from "../src/engine/sim.ts";
 
 // the first minutes of a brand new game, on the phone and the ipad either way up (#77): the way to the
 // desk the first hint names, hud words a kid reads right, and a start over that asks with the safe
@@ -130,6 +130,42 @@ test("the arrow goes the moment the warden stands behind the desk, while the que
   }));
   expect(seen.checkin, "frames with the check-in hint up").toBeGreaterThanOrEqual(5);
   expect(seen.arrows, "of them with the arrow shown").toBe(0);
+});
+
+// drive the sim here the way engine.test.mjs does: full stick along the way round the walls
+function walk(w, to) {
+  const p = w.agents[0], path = route(w, LEVELS[0], p, to);
+  for (let i = 0; i < 60 * 40 && path.length; i++) {
+    const t = path[0], dx = t.x - p.x, dy = t.y - p.y, d = Math.hypot(dx, dy);
+    if (d < 1) {
+      path.shift();
+      continue;
+    }
+    const s = w.speed * boostMult(w, LEVELS[0]) * DT;
+    step(w, LEVELS, d < s ? { x: dx / s, y: dy / s } : { x: dx / d, y: dy / d });
+  }
+}
+function waitFor(w, done, seconds) {
+  for (let i = 0; i < seconds * 60 && !done(); i++) step(w, LEVELS, { x: 0, y: 0 });
+  if (!done()) throw new Error(`not there after ${seconds}s`);
+}
+
+test("with every spot by the desk taken, the hint and the arrow say lead them, not go back to the desk", async ({ page }) => {
+  // a third cell open, so beds are free when the desk stops: four checked in, more waiting in the queue
+  const w = restore(JSON.stringify({ ...create(LEVELS, 0, 7), bought: ["cell3"] }), LEVELS);
+  walk(w, DESK.at);
+  const ready = () => w.agents.filter((a) => a.state === "ready").length;
+  waitFor(w, () => ready() === DESK.out.length && w.agents.some((a) => a.state === "queue"), 60);
+  // out in the hall, on his way to the ones checked in: the desk has nothing for him
+  Object.assign(w.agents[0], { x: 330, y: 540 });
+  await seedOnce(page, { "jailbirds:save": JSON.stringify(w) });
+  await page.goto("/");
+  await waitFrames(page, 3);
+  const s = await state(page);
+  expect(s.agents.filter((a) => a.state === "ready")).toHaveLength(DESK.out.length);
+  expect(s.agents.some((a) => a.state === "queue")).toBe(true);
+  await expect(page.locator("#tip")).toHaveText("stand by the checked-in inmates to lead them");
+  expect((await deskArrow(page)).shown, "no arrow back to the desk").toBe(false);
 });
 
 /** the stats row as laid out: where each count's middle is, any overflow, and how many lines each word takes */
