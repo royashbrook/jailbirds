@@ -109,6 +109,29 @@ test("following the arrow takes a brand new warden behind the desk, and then it 
   await untilSim(page, (s) => s.agents.some((b) => b.state === "ready"), 5, "a check-in at the desk");
 });
 
+test("the arrow goes the moment the warden stands behind the desk, while the queue still waits", async ({ page }) => {
+  const w = create(LEVELS, 0, 5);
+  Object.assign(w.agents[0], { x: DESK.at.x, y: DESK.at.y });
+  await seedOnce(page, { "jailbirds:save": JSON.stringify(w) });
+  await page.goto("/");
+  // every frame the hint says to stand there, he already does: no arrow, from the first of them to the last
+  const seen = await page.evaluate(() => new Promise((done) => {
+    const tip = document.querySelector("#tip"), slot = document.querySelector(".overlay > .go-arrow");
+    let checkin = 0, arrows = 0, frames = 0;
+    const look = () => {
+      if (tip.textContent === "stand behind the intake desk to check them in") {
+        checkin++;
+        if (!slot.hidden) arrows++;
+      }
+      if (++frames < 600 && (checkin < 5 || tip.textContent === "stand behind the intake desk to check them in")) requestAnimationFrame(look);
+      else done({ checkin, arrows });
+    };
+    requestAnimationFrame(look);
+  }));
+  expect(seen.checkin, "frames with the check-in hint up").toBeGreaterThanOrEqual(5);
+  expect(seen.arrows, "of them with the arrow shown").toBe(0);
+});
+
 /** the stats row as laid out: where each count's middle is, any overflow, and how many lines each word takes */
 const statsRow = (page) => page.evaluate(() => {
   const row = document.querySelector(".stats");
