@@ -168,52 +168,63 @@ test("with every spot by the desk taken, the hint and the arrow say lead them, n
   expect((await deskArrow(page)).shown, "no arrow back to the desk").toBe(false);
 });
 
-/** the stats row as laid out: where each count's middle is, any overflow, and how many lines each word takes */
-const statsRow = (page) => page.evaluate(() => {
-  const row = document.querySelector(".stats");
-  const mids = [...row.children].map((e) => {
-    const k = e.getBoundingClientRect();
-    return k.top + k.height / 2;
-  });
-  const words = [...document.querySelectorAll(".stats .stat > span, .stats .rank .word")].map((e) => ({ text: e.textContent, lines: e.getClientRects().length }));
-  return { spread: Math.max(...mids) - Math.min(...mids), over: row.scrollWidth - row.clientWidth, words };
-});
-/** every count and its word side by side in one row: none wrapped under the others, no word on two lines */
-function oneRow(m) {
-  expect(m.spread).toBeLessThan(4);
-  expect(m.over).toBeLessThanOrEqual(0);
-  for (const w of m.words) expect(w.lines, w.text).toBe(1);
+/** the widest numbers the game reaches: a full jail of sixteen, a line of five, the level the last price tag
+ * opens at (60), nine of ten stars to the next, and money saved toward the dearest tag (desert rock's
+ * rainbow, 20000) */
+function widest() {
+  const L = LEVELS[0], w = create(LEVELS, 0, 5);
+  Object.assign(w, { bought: L.pads.map((p) => p.id), rank: 60, stars: 9, coins: 19999, lineMax: 5 });
+  for (const h of L.stations.filter((s) => s.kind === "house"))
+    h.seats.forEach((seat, slot) => w.agents.push({
+      id: w.nextId++, kind: "agent", x: seat.at.x, y: seat.at.y, face: 1, moving: false, walk: 0, look: slot, tags: ["uniform"],
+      state: "home", leader: -1, house: h.id, slot, station: "", seat: -1, needs: { food: 1, wash: 1, toilet: 1 }, unrest: 0,
+      served: 0, rest: 0, t: 0, carry: 0, cash: 0, path: [], trail: [],
+    }));
+  return w;
 }
+const boxes = (page) => page.evaluate(() => {
+  const y = (s) => document.querySelector(s).getBoundingClientRect();
+  const row = document.querySelector(".stats");
+  return {
+    jail: y("#jail").top, height: y("#jail").height, goal: y("#goal").top, over: row.scrollWidth - row.clientWidth,
+    words: [...document.querySelectorAll(".stats .stat > span, .stats .rank .word")].map((e) => ({ text: e.textContent, lines: e.getClientRects().length })),
+  };
+});
 
-// and a narrower android phone, where it fits too
 for (const size of [...PORTRAIT, { width: 360, height: 780 }])
-  test(`${size.width}x${size.height}: the hud says following and lv, on one line`, async ({ page }) => {
+  test(`${size.width}x${size.height}: the hud says following and level`, async ({ page }) => {
     await page.setViewportSize(size);
     await page.goto("/");
     await waitFrames(page, 3);
     await expect(page.locator("#line > span")).toHaveText("following");
     await expect(page.locator("#line")).toHaveAttribute("aria-label", "following you: 0 of 2");
-    // lv, the word the price tags already use for the level they open at
-    await expect(page.locator("#rank .word")).toHaveText("lv");
+    await expect(page.locator("#rank .word")).toHaveText("level");
     await expect(page.locator("#rank")).toHaveAttribute("aria-label", "level 1, 0 of 2 stars to the next");
-    oneRow(await statsRow(page));
+    for (const w of (await boxes(page)).words) expect(w.lines, w.text).toBe(1);
   });
 
-// later on the numbers are longer: hundreds of dollars, sixteen beds, ten stars to the next level. the row
-// still fits, so the jail under it does not jump as they grow
-for (const size of PORTRAIT)
-  test(`${size.width}x${size.height}: the hud keeps to one line with a later game's longer numbers`, async ({ page }) => {
-    const w = create(LEVELS, 0, 5);
-    w.rank = 9;
-    w.coins = 999;
-    w.bought = LEVELS[0].pads.map((p) => p.id);
-    await seedOnce(page, { "jailbirds:save": JSON.stringify(w) });
+// the numbers grow all game long. the board under the hud stays where it was on the first frame, however long
+// they get, on every phone and the ipad either way up
+for (const size of [{ width: 320, height: 568 }, { width: 360, height: 780 }, { width: 375, height: 667 }, ...PORTRAIT, { width: 844, height: 390 }])
+  test(`${size.width}x${size.height}: the jail stays put as the hud's numbers grow to the widest`, async ({ page }) => {
     await page.setViewportSize(size);
     await page.goto("/");
     await waitFrames(page, 3);
-    await expect(page.locator("#crowd b")).toHaveText(/\/16$/);
-    await expect(page.locator("#coins b")).toHaveText("999");
-    oneRow(await statsRow(page));
+    const fresh = await boxes(page);
+    // leave first, so the game saves its fresh jail before the widest one goes in over it
+    await page.goto("about:blank");
+    await seedOnce(page, { "jailbirds:save": JSON.stringify(widest()) });
+    await page.goto("/");
+    await waitFrames(page, 3);
+    await expect(page.locator("#coins b")).toHaveText("19999");
+    await expect(page.locator("#crowd b")).toHaveText("16/16");
+    await expect(page.locator("#rank b")).toHaveText("60");
+    const wide = await boxes(page);
+    expect(wide.jail, "the jail's top").toBe(fresh.jail);
+    expect(wide.height, "the jail's height").toBe(fresh.height);
+    expect(wide.goal, "the goal row's top").toBe(fresh.goal);
+    expect(wide.over, "nothing past the edge").toBeLessThanOrEqual(0);
+    for (const w of wide.words) expect(w.lines, w.text).toBe(1);
   });
 
 for (const size of PORTRAIT)

@@ -209,14 +209,12 @@ a {
   height: 6px;
   border-radius: 3px;
 }
-/* a phone held upright: a little less room round the stats and a shorter level bar, so the stats and
-   their words stay on one row as the numbers grow, and the jail under them never jumps */
+/* a phone held upright: the level has a row of its own under the counts from the first frame, so the counts
+   growing all game long never wrap the row and move the jail under it */
 @media (max-width: 500px) {
-  .stats {
-    gap: 2px 6px;
-  }
-  .rank .bar {
-    width: 32px;
+  .rank {
+    flex-basis: 100%;
+    justify-content: center;
   }
 }
 .zoom {

@@ -625,7 +625,7 @@
       <div class="stat" id="crowd"><span>beds</span><b>{crowd}</b></div>
       <div class="rank" id="rank" role="img" aria-label={`level ${rank}, ${stars} of ${need} stars to the next`}>
         {#key starJump}<svg class="badge" class:jump={starJump > 0} viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.2 6.6.8-4.9 4.6 1.3 6.6L12 17.4l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z" /></svg>{/key}
-        <span class="word">lv</span><b>{rank}</b>
+        <span class="word">level</span><b>{rank}</b>
         <span class="bar"><span class="fill" style:width={`${(100 * stars) / need}%`}></span></span>
         <small>{stars}/{need}</small>
       </div>
