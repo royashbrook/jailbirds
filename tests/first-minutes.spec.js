@@ -111,3 +111,28 @@ for (const size of [...PORTRAIT, { width: 360, height: 780 }])
     expect(m.over).toBeLessThanOrEqual(0);
     for (const w of m.words) expect(w.lines, w.text).toBe(1);
   });
+
+for (const size of PORTRAIT)
+  test(`${size.width}x${size.height}: start over asks with keep playing first and bright, start over plain`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.goto("/");
+    await page.click("#about");
+    await page.click("#restart");
+    const keep = page.locator("#close"), go = page.locator("#confirm-restart");
+    await expect(keep).toHaveText("keep playing");
+    await expect(go).toHaveText("start over");
+    const k = await keep.boundingBox(), g = await go.boundingBox();
+    expect(k.y + k.height).toBeLessThanOrEqual(g.y);
+    await expect(keep).toHaveClass(/\bbig\b/);
+    await expect(go).not.toHaveClass(/\bbig\b/);
+    const paint = (l) => l.evaluate((e) => getComputedStyle(e).backgroundColor);
+    expect(await paint(keep)).toBe(await page.evaluate(() => {
+      const probe = document.createElement("button");
+      probe.className = "big";
+      document.body.append(probe);
+      const c = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return c;
+    }));
+    expect(await paint(go)).not.toBe(await paint(keep));
+  });

@@ -731,7 +731,9 @@
       {:else if sheet === "restart"}
         <h2>start {place} over?</h2>
         <p>this jail, your {skin.noun} and your money here all go away. the map and your other jails stay as they are.</p>
-        <button id="confirm-restart" class="big" onclick={() => { sheet = ""; restart(); }}>start over</button>
+        <!-- keeping her jail is the bright choice and the first one, the one a quick tap finds -->
+        <button id="close" class="big" onclick={closeSheet}>keep playing</button>
+        <button id="confirm-restart" onclick={() => { sheet = ""; restart(); }}>start over</button>
       {:else if sheet === "map"}
         <h2>map</h2>
         <ul class="jails" id="jails">
@@ -769,7 +771,7 @@
           <button id="level-ok" class="big" autofocus onclick={closeSheet}>ok</button>
         </div>
       {/if}
-      {#if sheet !== "camera" && sheet !== "level" && sheet !== "unlocked" && sheet !== "elsewhere"}<button id="close" class="big" onclick={closeSheet}>{sheet === "restart" ? "keep playing" : "back"}</button>{/if}
+      {#if sheet !== "camera" && sheet !== "level" && sheet !== "unlocked" && sheet !== "elsewhere" && sheet !== "restart"}<button id="close" class="big" onclick={closeSheet}>back</button>{/if}
     </div>
   </dialog>
 {/if}
