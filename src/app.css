@@ -209,6 +209,16 @@ a {
   height: 6px;
   border-radius: 3px;
 }
+/* a phone narrower than the one we design for: a little less room round the stats, so their words
+   keep them on one row */
+@media (max-width: 379px) {
+  .stats {
+    gap: 2px 6px;
+  }
+  .rank .bar {
+    width: 32px;
+  }
+}
 .zoom {
   position: absolute;
   left: 10px;
@@ -274,7 +284,8 @@ a {
 .stat b {
   font-variant-numeric: tabular-nums;
 }
-.stat span {
+.stat span,
+.rank .word {
   font-size: 11px;
   color: var(--ink-dim);
 }
@@ -1231,7 +1242,8 @@ a {
   .rank small {
     font-size: 15px;
   }
-  .stat span {
+  .stat span,
+  .rank .word {
     font-size: 16px;
   }
   .corner {

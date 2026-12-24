@@ -89,3 +89,25 @@ test("following the arrow takes a brand new warden behind the desk, and then it 
   expect(Math.hypot(p.x - DESK.at.x, p.y - DESK.at.y)).toBeLessThan(DESK.r);
   await untilSim(page, (s) => s.agents.some((b) => b.state === "ready"), 5, "a check-in at the desk");
 });
+
+// and a narrower android phone, where the stats sit a little closer to stay on one row
+for (const size of [...PORTRAIT, { width: 360, height: 780 }])
+  test(`${size.width}x${size.height}: the hud says following and level, on one line`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.goto("/");
+    await waitFrames(page, 3);
+    await expect(page.locator("#line > span")).toHaveText("following");
+    await expect(page.locator("#line")).toHaveAttribute("aria-label", "following you: 0 of 2");
+    await expect(page.locator("#rank .word")).toHaveText("level");
+    await expect(page.locator("#rank")).toHaveAttribute("aria-label", "level 1, 0 of 2 stars to the next");
+    const m = await page.evaluate(() => {
+      const row = document.querySelector(".stats");
+      const kids = [...row.children].map((e) => e.getBoundingClientRect());
+      const words = [...document.querySelectorAll(".stats .stat > span, .stats .rank .word")].map((e) => ({ text: e.textContent, lines: e.getClientRects().length }));
+      return { tops: kids.map((k) => k.top), mids: kids.map((k) => k.top + k.height / 2), over: row.scrollWidth - row.clientWidth, words };
+    });
+    // every count and its word side by side in one row: none wrapped under the others, no word on two lines
+    expect(Math.max(...m.mids) - Math.min(...m.mids)).toBeLessThan(4);
+    expect(m.over).toBeLessThanOrEqual(0);
+    for (const w of m.words) expect(w.lines, w.text).toBe(1);
+  });
