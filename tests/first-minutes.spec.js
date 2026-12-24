@@ -41,22 +41,39 @@ for (const size of [...PORTRAIT, { width: 844, height: 390 }])
     const onScreen = a.spot.on && a.spot.x > 0 && a.spot.y > 0 && a.spot.x < a.w && a.spot.y < a.h;
     // the phone turned sideways sees the desk from the start: keep it so
     if (size.width > size.height) expect(onScreen, "the stand spot on screen in landscape").toBe(true);
-    if (onScreen) {
-      // over the spot pointing down at it, or under it pointing up when there is no room above
+    // the way he can walk there: from where a new warden stands, round the corner of the intake wall
+    const s = await state(page), way = route(s, LEVELS[0], s.agents[0], DESK.at);
+    if (onScreen && way.length === 1) {
+      // in view with nothing in the way: over the spot pointing down at it, or under it pointing up
+      // when there is no room above
       expect(Math.abs(cx - a.spot.x)).toBeLessThan(3);
       expect(Math.abs(a.spot.y - cy)).toBeGreaterThan(40);
       expect(Math.abs(a.spot.y - cy)).toBeLessThan(100);
       expect(a.turn).toBe(a.spot.y > cy ? 90 : -90);
     } else {
-      // at the edge, pointing from the middle of the jail the way to walk there: the first corner of the way
-      // round the walls, not straight at a desk behind one
-      const s = await state(page), next = route(s, LEVELS[0], s.agents[0], DESK.at)[0];
-      const to = await page.evaluate((p) => window.__jailbirds.spot(p.x, p.y), next);
+      // at the edge, pointing from the middle of the jail to the first corner of the way, not straight at
+      // a desk with a wall in front of it
+      const to = await page.evaluate((p) => window.__jailbirds.spot(p.x, p.y), way[0]);
       const want = (Math.atan2(to.y - a.h / 2, to.x - a.w / 2) * 180) / Math.PI;
       expect(Math.abs(((a.turn - want + 540) % 360) - 180)).toBeLessThan(2);
       expect(Math.min(cx, cy, a.w - cx, a.h - cy)).toBeLessThan(40);
     }
   });
+
+test("with a clear way to the desk in view, the arrow stands over the spot behind it", async ({ page }) => {
+  const w = create(LEVELS, 0, 5);
+  // just above the intake's north door, the desk straight ahead through it
+  Object.assign(w.agents[0], { x: DESK.at.x, y: 535 });
+  await seedOnce(page, { "jailbirds:save": JSON.stringify(w) });
+  await page.goto("/");
+  await expect(page.locator("#tip")).toHaveText(CHECKIN, { timeout: 30000 });
+  await waitFrames(page, 3);
+  const a = await deskArrow(page);
+  expect(a.shown).toBe(true);
+  expect(Math.abs(a.ball.x + a.ball.w / 2 - a.spot.x)).toBeLessThan(3);
+  expect(a.spot.y - (a.ball.y + a.ball.h / 2)).toBeGreaterThan(40);
+  expect(a.turn).toBe(90);
+});
 
 test("following the arrow takes a brand new warden behind the desk, and then it goes", async ({ page }) => {
   await page.setViewportSize(PORTRAIT[0]);
@@ -73,14 +90,16 @@ test("following the arrow takes a brand new warden behind the desk, and then it 
       if (!a.shown) break;
       const s = await state(page);
       start ??= s.steps;
-      if (s.steps - start > 60 * 15) throw new Error(`still following the arrow after 15s, at ${Math.round(s.agents[0].x)},${Math.round(s.agents[0].y)}`);
-      // the stick goes from the warden toward where the arrow points, the way a thumb would
+      if (s.steps - start > 60 * 30) throw new Error(`still following the arrow after 30s, at ${Math.round(s.agents[0].x)},${Math.round(s.agents[0].y)}`);
+      // the stick goes from the warden toward where the arrow points, the way a thumb would, a short push
+      // at a time and then a look again: a slow machine's long frames must not carry him far past a corner
       const rad = (a.turn * Math.PI) / 180;
       const tipX = a.ball.x + a.ball.w / 2 + Math.cos(rad) * 70, tipY = a.ball.y + a.ball.h / 2 + Math.sin(rad) * 70;
       const dx = tipX - a.warden.x, dy = tipY - a.warden.y, d = Math.hypot(dx, dy) || 1;
       const push = Math.min(40, Math.max(6, d / 3));
       await page.mouse.move(Math.round(cx + (dx / d) * push), Math.round(cy + (dy / d) * push));
-      await waitFrames(page, 2);
+      await untilSim(page, (t) => t.steps >= s.steps + 6, 2, "a short push");
+      await page.mouse.move(cx, cy);
     }
   } finally {
     await page.mouse.up();

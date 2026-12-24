@@ -323,12 +323,13 @@ export function createOverlay(root: HTMLElement, counter?: HTMLElement | null) {
     }
     show(nobed, stalled && !!desk);
     // a brand new warden starts out of sight of the desk the first hint names: an arrow shows the way
-    // until he stands there. over the spot once it is in view; until then at the edge of the screen,
-    // pointing the way he can walk there, round the walls rather than into them
+    // until he stands there. over the spot when it is in view and nothing is in the way; until then at the
+    // edge of the screen, pointing to the next corner of the way he can walk there, so never into a wall
     const lost = !!desk && hint(w, l).key === "checkin" && Math.hypot(me.x - desk.at.x, me.y - desk.at.y) > desk.r;
-    if (lost && desk && !pointTo(toDesk, desk.at.x, desk.at.y)) {
+    if (lost && desk) {
       const next = route(w, l, me, desk.at)[0] ?? desk.at;
-      pointTo(toDesk, next.x, next.y, false);
+      const straight = Math.hypot(next.x - desk.at.x, next.y - desk.at.y) < 1;
+      if (!straight || !pointTo(toDesk, desk.at.x, desk.at.y)) pointTo(toDesk, next.x, next.y, false);
     }
     show(toDesk, lost);
 
