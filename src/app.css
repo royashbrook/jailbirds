@@ -209,9 +209,9 @@ a {
   height: 6px;
   border-radius: 3px;
 }
-/* a phone narrower than the one we design for: a little less room round the stats, so their words
-   keep them on one row */
-@media (max-width: 379px) {
+/* a phone held upright: a little less room round the stats and a shorter level bar, so the stats and
+   their words stay on one row as the numbers grow, and the jail under them never jumps */
+@media (max-width: 500px) {
   .stats {
     gap: 2px 6px;
   }

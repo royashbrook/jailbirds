@@ -1,7 +1,7 @@
 import { test, expect } from "./fixtures.js";
-import { state, untilSim, waitFrames } from "./helpers.js";
+import { seedOnce, state, untilSim, waitFrames } from "./helpers.js";
 import { LEVELS } from "../src/content/jail.ts";
-import { route } from "../src/engine/sim.ts";
+import { create, route } from "../src/engine/sim.ts";
 
 // the first minutes of a brand new game, on the phone and the ipad either way up (#77): the way to the
 // desk the first hint names, hud words a kid reads right, and a start over that asks with the safe
@@ -90,26 +90,52 @@ test("following the arrow takes a brand new warden behind the desk, and then it 
   await untilSim(page, (s) => s.agents.some((b) => b.state === "ready"), 5, "a check-in at the desk");
 });
 
-// and a narrower android phone, where the stats sit a little closer to stay on one row
+/** the stats row as laid out: where each count's middle is, any overflow, and how many lines each word takes */
+const statsRow = (page) => page.evaluate(() => {
+  const row = document.querySelector(".stats");
+  const mids = [...row.children].map((e) => {
+    const k = e.getBoundingClientRect();
+    return k.top + k.height / 2;
+  });
+  const words = [...document.querySelectorAll(".stats .stat > span, .stats .rank .word")].map((e) => ({ text: e.textContent, lines: e.getClientRects().length }));
+  return { spread: Math.max(...mids) - Math.min(...mids), over: row.scrollWidth - row.clientWidth, words };
+});
+/** every count and its word side by side in one row: none wrapped under the others, no word on two lines */
+function oneRow(m) {
+  expect(m.spread).toBeLessThan(4);
+  expect(m.over).toBeLessThanOrEqual(0);
+  for (const w of m.words) expect(w.lines, w.text).toBe(1);
+}
+
+// and a narrower android phone, where it fits too
 for (const size of [...PORTRAIT, { width: 360, height: 780 }])
-  test(`${size.width}x${size.height}: the hud says following and level, on one line`, async ({ page }) => {
+  test(`${size.width}x${size.height}: the hud says following and lv, on one line`, async ({ page }) => {
     await page.setViewportSize(size);
     await page.goto("/");
     await waitFrames(page, 3);
     await expect(page.locator("#line > span")).toHaveText("following");
     await expect(page.locator("#line")).toHaveAttribute("aria-label", "following you: 0 of 2");
-    await expect(page.locator("#rank .word")).toHaveText("level");
+    // lv, the word the price tags already use for the level they open at
+    await expect(page.locator("#rank .word")).toHaveText("lv");
     await expect(page.locator("#rank")).toHaveAttribute("aria-label", "level 1, 0 of 2 stars to the next");
-    const m = await page.evaluate(() => {
-      const row = document.querySelector(".stats");
-      const kids = [...row.children].map((e) => e.getBoundingClientRect());
-      const words = [...document.querySelectorAll(".stats .stat > span, .stats .rank .word")].map((e) => ({ text: e.textContent, lines: e.getClientRects().length }));
-      return { tops: kids.map((k) => k.top), mids: kids.map((k) => k.top + k.height / 2), over: row.scrollWidth - row.clientWidth, words };
-    });
-    // every count and its word side by side in one row: none wrapped under the others, no word on two lines
-    expect(Math.max(...m.mids) - Math.min(...m.mids)).toBeLessThan(4);
-    expect(m.over).toBeLessThanOrEqual(0);
-    for (const w of m.words) expect(w.lines, w.text).toBe(1);
+    oneRow(await statsRow(page));
+  });
+
+// later on the numbers are longer: hundreds of dollars, sixteen beds, ten stars to the next level. the row
+// still fits, so the jail under it does not jump as they grow
+for (const size of PORTRAIT)
+  test(`${size.width}x${size.height}: the hud keeps to one line with a later game's longer numbers`, async ({ page }) => {
+    const w = create(LEVELS, 0, 5);
+    w.rank = 9;
+    w.coins = 999;
+    w.bought = LEVELS[0].pads.map((p) => p.id);
+    await seedOnce(page, { "jailbirds:save": JSON.stringify(w) });
+    await page.setViewportSize(size);
+    await page.goto("/");
+    await waitFrames(page, 3);
+    await expect(page.locator("#crowd b")).toHaveText(/\/16$/);
+    await expect(page.locator("#coins b")).toHaveText("999");
+    oneRow(await statsRow(page));
   });
 
 for (const size of PORTRAIT)
