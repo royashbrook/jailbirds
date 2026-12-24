@@ -61,7 +61,9 @@ test("the warden rides the unicorn, up on her saddle, and gets down when the rid
   expect(riding.on).toBe(true);
   expect(Math.abs(riding.y - standing.y)).toBeLessThan(3);
   await untilSim(page, (s) => s.boosted === 0, 10, "the ride to end");
-  await waitFrames(page, 3);
+  // the camera eases back down after him over a few frames: count once it is where it started, or a thing at
+  // the edge of the view can be in or out for a frame on the way (two triangles, on a jail a row shorter)
+  await expect.poll(async () => Math.abs((await drawn(page)).eye[1] - plain.eye[1])).toBeLessThan(0.01);
   expect((await drawn(page)).triangles).toBe(plain.triangles);
   expect(errors).toEqual([]);
 });
