@@ -1,0 +1,91 @@
+import { test, expect } from "./fixtures.js";
+import { state, untilSim, waitFrames } from "./helpers.js";
+import { LEVELS } from "../src/content/jail.ts";
+import { route } from "../src/engine/sim.ts";
+
+// the first minutes of a brand new game, on the phone and the ipad either way up (#77): the way to the
+// desk the first hint names, hud words a kid reads right, and a start over that asks with the safe
+// choice first
+const DESK = LEVELS[0].stations.find((s) => s.kind === "checkin");
+const CHECKIN = "stand behind the intake desk to check them in";
+const PORTRAIT = [{ width: 390, height: 844 }, { width: 820, height: 1180 }];
+
+/** the arrow to the desk as drawn, the stand spot as the camera puts it, and the warden, in the jail's pixels */
+const deskArrow = (page) => page.evaluate((at) => {
+  const surface = document.querySelector(".surface").getBoundingClientRect();
+  const slot = document.querySelector(".overlay > .go-arrow");
+  const ball = slot?.querySelector("b").getBoundingClientRect();
+  const { spot, warden } = window.__jailbirds;
+  return {
+    shown: !!slot && !slot.hidden, w: surface.width, h: surface.height,
+    ball: ball && { x: ball.x - surface.x, y: ball.y - surface.y, w: ball.width, h: ball.height },
+    turn: slot ? parseFloat(slot.style.getPropertyValue("--turn")) : NaN,
+    spot: spot(at.x, at.y), warden: warden(),
+  };
+}, DESK.at);
+
+for (const size of [...PORTRAIT, { width: 844, height: 390 }])
+  test(`${size.width}x${size.height}: a brand new game shows the way to the desk the first hint names`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.goto("/");
+    await expect(page.locator("#tip")).toHaveText(CHECKIN, { timeout: 30000 });
+    await waitFrames(page, 3);
+    const a = await deskArrow(page);
+    expect(a.shown, "an arrow to the desk").toBe(true);
+    // all of it on the jail, where she can see it
+    expect(a.ball.x).toBeGreaterThanOrEqual(0);
+    expect(a.ball.y).toBeGreaterThanOrEqual(0);
+    expect(a.ball.x + a.ball.w).toBeLessThanOrEqual(a.w);
+    expect(a.ball.y + a.ball.h).toBeLessThanOrEqual(a.h);
+    const cx = a.ball.x + a.ball.w / 2, cy = a.ball.y + a.ball.h / 2;
+    const onScreen = a.spot.on && a.spot.x > 0 && a.spot.y > 0 && a.spot.x < a.w && a.spot.y < a.h;
+    // the phone turned sideways sees the desk from the start: keep it so
+    if (size.width > size.height) expect(onScreen, "the stand spot on screen in landscape").toBe(true);
+    if (onScreen) {
+      // over the spot pointing down at it, or under it pointing up when there is no room above
+      expect(Math.abs(cx - a.spot.x)).toBeLessThan(3);
+      expect(Math.abs(a.spot.y - cy)).toBeGreaterThan(40);
+      expect(Math.abs(a.spot.y - cy)).toBeLessThan(100);
+      expect(a.turn).toBe(a.spot.y > cy ? 90 : -90);
+    } else {
+      // at the edge, pointing from the middle of the jail the way to walk there: the first corner of the way
+      // round the walls, not straight at a desk behind one
+      const s = await state(page), next = route(s, LEVELS[0], s.agents[0], DESK.at)[0];
+      const to = await page.evaluate((p) => window.__jailbirds.spot(p.x, p.y), next);
+      const want = (Math.atan2(to.y - a.h / 2, to.x - a.w / 2) * 180) / Math.PI;
+      expect(Math.abs(((a.turn - want + 540) % 360) - 180)).toBeLessThan(2);
+      expect(Math.min(cx, cy, a.w - cx, a.h - cy)).toBeLessThan(40);
+    }
+  });
+
+test("following the arrow takes a brand new warden behind the desk, and then it goes", async ({ page }) => {
+  await page.setViewportSize(PORTRAIT[0]);
+  await page.goto("/");
+  await expect(page.locator("#tip")).toHaveText(CHECKIN, { timeout: 30000 });
+  const box = await page.locator("#jail").boundingBox();
+  const cx = Math.round(box.x + box.width / 2), cy = Math.round(box.y + box.height / 2);
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  try {
+    let start = null;
+    for (;;) {
+      const a = await deskArrow(page);
+      if (!a.shown) break;
+      const s = await state(page);
+      start ??= s.steps;
+      if (s.steps - start > 60 * 15) throw new Error(`still following the arrow after 15s, at ${Math.round(s.agents[0].x)},${Math.round(s.agents[0].y)}`);
+      // the stick goes from the warden toward where the arrow points, the way a thumb would
+      const rad = (a.turn * Math.PI) / 180;
+      const tipX = a.ball.x + a.ball.w / 2 + Math.cos(rad) * 70, tipY = a.ball.y + a.ball.h / 2 + Math.sin(rad) * 70;
+      const dx = tipX - a.warden.x, dy = tipY - a.warden.y, d = Math.hypot(dx, dy) || 1;
+      const push = Math.min(40, Math.max(6, d / 3));
+      await page.mouse.move(Math.round(cx + (dx / d) * push), Math.round(cy + (dy / d) * push));
+      await waitFrames(page, 2);
+    }
+  } finally {
+    await page.mouse.up();
+  }
+  const p = (await state(page)).agents[0];
+  expect(Math.hypot(p.x - DESK.at.x, p.y - DESK.at.y)).toBeLessThan(DESK.r);
+  await untilSim(page, (s) => s.agents.some((b) => b.state === "ready"), 5, "a check-in at the desk");
+});

@@ -1104,11 +1104,13 @@ a {
     scale: 1.15;
   }
 }
-.alert-arrow {
+.alert-arrow,
+.go-arrow {
   width: 0;
   height: 0;
 }
-.alert-arrow i {
+.alert-arrow i,
+.go-arrow i {
   position: absolute;
   left: 0;
   top: 0;
@@ -1119,7 +1121,8 @@ a {
   transform-origin: 0 0;
   transform: rotate(var(--turn, 90deg)) translate(20px, -10px);
 }
-.alert-arrow b {
+.alert-arrow b,
+.go-arrow b {
   position: absolute;
   left: -16px;
   top: -16px;
@@ -1133,6 +1136,14 @@ a {
   color: #ffffff;
   font: 900 18px var(--font-display);
   animation: wobble 0.4s ease-in-out infinite alternate;
+}
+/* the way to the desk: the same arrow in the game's own yellow, with nothing alarming in it */
+.go-arrow i {
+  border-left-color: var(--accent);
+}
+.go-arrow b {
+  background: var(--accent);
+  animation-duration: 0.7s;
 }
 .stick {
   width: 88px;
@@ -1164,6 +1175,7 @@ a {
 @media (prefers-reduced-motion: reduce) {
   .burst b,
   .alert-arrow b,
+  .go-arrow b,
   .pop b,
   .cure b,
   .sparkle i {
