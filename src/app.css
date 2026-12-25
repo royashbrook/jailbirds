@@ -586,6 +586,17 @@ a {
 .camera-note {
   font-size: 13px;
 }
+/* and on a short screen less room round the heading and between the rows, so the warden it shows, feet and
+   all, stays above it under the taller hud of a phone. the sliders and buttons keep their full 44px */
+@media (max-height: 600px) {
+  .camera-card {
+    padding: 8px 14px;
+    gap: 2px;
+  }
+  .camera-heading h2 {
+    font-size: 18px;
+  }
+}
 @media (orientation: landscape) and (max-height: 600px) {
   .sheet.camera-sheet {
     place-items: center end;
