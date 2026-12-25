@@ -20,7 +20,7 @@ import {
 import type { Agent, AnyStation, Coin, LevelDef, Mood, Rect, RoomDef, World } from "../engine/types.ts";
 import type { Action, Palette, Part, Pose, Skin } from "../skins/types.ts";
 import {
-  BAG_AT, buildScene, CARE_BED_SHAPE, HOME_BED_SHAPE, PAPER_TOP, rubbleStones, STAMP_PAD, stoneColour, stoneGeometry, type Built,
+  BAG_AT, buildScene, CARE_BED_SHAPE, HOME_BED_SHAPE, PAPER_TOP, rubbleStones, seesFloor, sightWalls, STAMP_PAD, stoneColour, stoneGeometry, type Built, type SightWall,
 } from "./scene.ts";
 import type { CameraSettings } from "./camera.ts";
 
@@ -303,6 +303,8 @@ export function createView(canvas: HTMLCanvasElement, skin: Skin) {
   let builtLevel = "", builtBought = -1, builtPal: Palette | null = null;
   // the walls as residents meet them, for the followers' sway; they change only when the scene is rebuilt
   let wallsNow: Rect[] = [];
+  // and as they stand in the way of the camera, for the price tags
+  let sight: SightWall[] = [];
   const dynamic = new Group();
   scene.add(dynamic);
 
@@ -536,6 +538,10 @@ export function createView(canvas: HTMLCanvasElement, skin: Skin) {
     return out;
   }
 
+  /** whether no wall stands between the camera and a spot on the floor, as the walls are drawn right now */
+  const sees = (x: number, y: number) =>
+    seesFloor(sight, camera.position, built?.wallFocus ?? target, (Math.asin((camera.position.y - look.y) / camera.position.distanceTo(look)) * 180) / Math.PI, x, y);
+
   /** how far the warden is lifted off the floor, for anything placed over his head */
   const lift = (w: World) => (riding(w) ? SADDLE : 0);
 
@@ -631,6 +637,7 @@ export function createView(canvas: HTMLCanvasElement, skin: Skin) {
       for (const id of cleared(rubbleWas, built.rubble, grew)) reveal(l, id, t);
       rubbleWas = built.rubble;
       wallsNow = walls(l, (r) => isOpen(w, r.locked), true);
+      sight = sightWalls(l, w, pal);
       scene.add(built.group);
       builtLevel = l.id;
       builtBought = w.bought.length;
@@ -980,6 +987,7 @@ export function createView(canvas: HTMLCanvasElement, skin: Skin) {
     setDark,
     render,
     screen,
+    sees,
     /** the warden on screen, for tests and screenshots */
     where: (w: World, out: ScreenPoint) => screen(w.agents[0].x, 14 + lift(w), w.agents[0].y, out),
     height: skin.model.height,

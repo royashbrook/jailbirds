@@ -58,6 +58,35 @@ export function upperWallPieces(l: LevelDef, w: World, pal: Palette): UpperWallP
   return pieces;
 }
 
+/** a wall as something that stands in the way of the eye: its footprint, how tall, and for a tall one which way
+ * it faces out, to know when it is cut away */
+export interface SightWall { x0: number; x1: number; z0: number; z1: number; top: number; nx: number; nz: number }
+/** every wall as drawn: the low ones, and the tall ones over the rooms' outer walls */
+export function sightWalls(l: LevelDef, w: World, pal: Palette): SightWall[] {
+  const low = walls(l, (r) => isOpen(w, r.locked), true)
+    .map((r) => ({ x0: r.x, x1: r.x + r.w, z0: r.y, z1: r.y + r.h, top: WALL_H + WALL_CAP, nx: 0, nz: 0 }));
+  const tall = upperWallPieces(l, w, pal).filter((p) => p.sy > 10)
+    .map((p) => ({ x0: p.x - p.sx / 2, x1: p.x + p.sx / 2, z0: p.z - p.sz / 2, z1: p.z + p.sz / 2, top: UPPER_WALL_H, nx: p.nx, nz: p.nz }));
+  return [...low, ...tall];
+}
+/** whether a spot on the floor can be seen from the eye, over and past the walls. a tall wall is in the way only
+ * while it is drawn: the cut in `upperWallBatch` below, by the same three rules, worked out here for one spot */
+export function seesFloor(ws: SightWall[], eye: { x: number; y: number; z: number }, focus: { x: number; y: number }, tilt: number, x: number, y: number): boolean {
+  // never quite straight down an axis, so nothing divides by zero. asked for many spots a frame: it makes nothing
+  const dx = x - eye.x || 1e-6, dz = y - eye.z || 1e-6;
+  for (const b of ws) {
+    if (b.nx || b.nz) {
+      const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
+      if (tilt < 30 || b.nx * (eye.x - cx) + b.nz * (eye.z - cz) >= 0 || b.nx * (focus.x - cx) + b.nz * (focus.y - cz) >= 0) continue;
+    }
+    // along the line from the eye (0) to the spot (1): from where it comes down to the wall's top, is it ever over the wall
+    const xa = (b.x0 - eye.x) / dx, xb = (b.x1 - eye.x) / dx, za = (b.z0 - eye.z) / dz, zb = (b.z1 - eye.z) / dz;
+    const from = Math.max(1 - b.top / eye.y, Math.min(xa, xb), Math.min(za, zb)), to = Math.min(1, Math.max(xa, xb), Math.max(za, zb));
+    if (from <= to) return false;
+  }
+  return true;
+}
+
 /** The two sliding halves park beside a real open gap. Nothing closes over a resident route, and a
  * purchase opens the grille in the same scene rebuild that opens the room, without a second timer. */
 export function doorBarPieces(l: LevelDef, w: World, pal: Palette): Piece[] {

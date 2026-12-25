@@ -11,8 +11,11 @@ import type { Skin } from "../skins/types.ts";
 import type { ScreenPoint } from "./view.ts";
 
 export type Thumb = { ox: number; oy: number; x: number; y: number; r: number } | null;
-/** `lift` is how far the warden rides up off the floor (on a unicorn); only his own signs follow it */
-type View = { screen(x: number, h: number, y: number, out: ScreenPoint): ScreenPoint; height: number; lift?(w: World): number };
+/** `lift` is how far the warden rides up off the floor (on a unicorn); only his own signs follow it. `sees` is
+ * whether no wall hides a spot on the floor */
+type View = {
+  screen(x: number, h: number, y: number, out: ScreenPoint): ScreenPoint; height: number; lift?(w: World): number; sees?(x: number, y: number): boolean;
+};
 type S<K extends AnyStation["kind"]> = Extract<AnyStation, { kind: K }>;
 
 /** where a tag may go: above its pad, slid right or left past the warden, below, beside */
@@ -27,6 +30,8 @@ export const HOLD_UP_MIN = 76;
 export const HOLD_SIDE_REACH = 52;
 /** a pad's half depth in world units, a tag's gap off it and its clearance round the warden, in pixels */
 const PAD_HALF = 20;
+/** the middle of a pad and its corners, a little in from the dashes */
+const PAD_SPOTS = [[0, 0], [-20, -15], [20, -15], [-20, 15], [20, 15]] as const;
 const GAP = 3;
 const CLEAR = 4;
 /** how long a "+3" floats, how long it keeps counting up before the next one starts, and how long a ring lasts, in milliseconds */
@@ -224,7 +229,9 @@ export function createOverlay(root: HTMLElement, counter?: HTMLElement | null) {
     for (const p of l.pads) {
       if (n >= tags.length || !padVisible(w, p)) continue;
       view.screen(p.at.x, 2, p.at.y, pt);
-      if (!pt.on) continue;
+      // `on` runs 40px past the edge, for bubbles. a tag kept in from out there would stand where there is no
+      // pad to walk to, so a pad is in view only when its middle is, and some of it shows past the walls
+      if (!pt.on || !within(pt) || !shows(p.at.x, p.at.y)) continue;
       const k = n, s = tags[n++];
       const ready = w.rank >= (p.rank ?? 0);
       const price = ready ? String(p.cost - (w.paid[p.id] ?? 0)) : `lv ${p.rank}`;
@@ -284,6 +291,13 @@ export function createOverlay(root: HTMLElement, counter?: HTMLElement | null) {
     sizedFor = screenKey;
     for (; n < tags.length; n++) show(tags[n], false);
 
+    function within(q: ScreenPoint) {
+      return q.x >= 0 && q.y >= 0 && q.x <= cssW && q.y <= cssH;
+    }
+    /** the middle of a pad, or a corner of it, on the screen with no wall in front */
+    function shows(x: number, y: number) {
+      return !view.sees || PAD_SPOTS.some(([dx, dy]) => within(view.screen(x + dx, 2, y + dy, edge)) && view.sees!(x + dx, y + dy));
+    }
     function coversWarden(x: number, y: number, s: Slot) {
       return left < x + s.w + CLEAR && right > x - CLEAR && top < y + s.h + CLEAR && bottom > y - CLEAR;
     }

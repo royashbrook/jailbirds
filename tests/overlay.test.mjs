@@ -177,6 +177,46 @@ test("a fifth ring while four are up takes the place of the one up the longest",
   assert.deepEqual(p.up("ring"), []);
 });
 
+test("a pad whose middle is off the screen gets no price tag, on any side; one just inside keeps its tag", () => {
+  const p = page(), W = 390, H = 700;
+  const pad = LEVELS[0].pads.find((x) => x.id === "line1"), level = { ...LEVELS[0], pads: [pad] };
+  // the real view calls a point up to 40px past the edge on screen, so a bubble does not blink out at the edge
+  const tagWith = (sx, sy) => {
+    const view = { height: HEAD, screen: (x, h, y, out) => {
+      out.x = x - pad.at.x + sx;
+      out.y = y - pad.at.y + sy;
+      out.on = out.x > -40 && out.y > -40 && out.x < W + 40 && out.y < H + 40;
+      return out;
+    } };
+    // the warden well away from it, so his own place never moves the tag
+    Object.assign(p.world.agents[0], { x: pad.at.x - sx + 200, y: pad.at.y - sy + (sy < H / 2 ? 600 : 100) });
+    p.overlay.update(p.world, level, view, { squabble: "hey!" }, { full: "full!", noBed: "no beds!" }, null, W, H, 1000);
+    return p.up("tag").map((el) => el.lastElementChild.textContent);
+  };
+  for (const past of [1, 20, 39])
+    for (const [side, x, y] of [["left", -past, 300], ["right", W + past, 300], ["top", 150, -past], ["bottom", 150, H + past]])
+      assert.deepEqual(tagWith(x, y), [], `${past}px past the ${side} edge`);
+  for (const [side, x, y] of [["left", 1, 300], ["right", W - 1, 300], ["top", 150, 1], ["bottom", 150, H - 1], ["middle", 150, 300]])
+    assert.deepEqual(tagWith(x, y), ["longer line"], `in view, ${side}`);
+});
+
+test("a pad with every part of it behind a wall or off the screen gets no price tag; one with a corner showing keeps it", () => {
+  const p = page(), pad = LEVELS[0].pads.find((x) => x.id === "line1"), level = { ...LEVELS[0], pads: [pad] };
+  Object.assign(p.world.agents[0], { x: 60, y: 650 });
+  const tagWith = (sees, top = 0) => {
+    const view = { height: HEAD, screen: (x, h, y, out) => Object.assign(out, { x: x - 100, y: y - top, on: true }), sees };
+    p.overlay.update(p.world, level, view, { squabble: "hey!" }, { full: "full!", noBed: "no beds!" }, null, 390, 700, 1000);
+    return p.up("tag").length;
+  };
+  assert.equal(tagWith(() => true), 1);
+  assert.equal(tagWith(() => false), 0);
+  // the wall hides the middle and the near side; the far edge shows over it
+  const far = (x, y) => y < pad.at.y - 5;
+  assert.equal(tagWith(far), 1);
+  // the same, with the far edge past the top of the screen: nothing of it can be seen
+  assert.equal(tagWith(far, pad.at.y - 5), 0);
+});
+
 test("the hold: a ring over the one held fills with the sim's own hold, stays put through a pause, and goes when it ends", () => {
   const p = page();
   p.draw(1000);
