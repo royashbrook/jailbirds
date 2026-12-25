@@ -19,6 +19,19 @@ function contrast(a, b) {
   return (hi + 0.05) / (lo + 0.05);
 }
 
+/** how far apart two colours look, hue and all (cielab, plain distance): about 2 is just seen, 100 is black from
+ * white. brightness alone says little of yellow on cream */
+function apart(a, b) {
+  const lab = (c) => {
+    const [r, g, bl] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    const f = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+    const x = f((0.4124 * r + 0.3576 * g + 0.1805 * bl) / 0.9505), y = f(0.2126 * r + 0.7152 * g + 0.0722 * bl), z = f((0.0193 * r + 0.1192 * g + 0.9505 * bl) / 1.089);
+    return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+  };
+  const p = lab(a), q = lab(b);
+  return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+}
+
 for (const dark of [false, true])
   test(`the spot behind the intake desk is two footprints, toes to the desk, in the ${dark ? "dark" : "light"} palette`, () => {
     const pal = pegs.palette(dark);
@@ -90,8 +103,10 @@ test("every open doorway has stripes on the floor through it, the way he walks; 
         assert.ok(Math.abs(at[0] + at.at(-1)) < 1e-9 && at.at(-1) - at[0] > d.width / 2 - 1, `${where}: across the whole gap`);
       }
       assert.equal(mine, marks.length, "no stripe anywhere but in a door");
-      // told apart from the floor they lie on, and from a price tag's pad
-      assert.ok(marks.every((p) => p.colour === pal.way && p.colour !== pal.pad && p.colour !== pal.padLocked));
+      // told apart from any floor they can lie on, the hall's or a room's, and from a price tag's pad
+      for (const p of marks)
+        for (const under of [pal.hall, ...Object.values(pal.floors), pal.pad, pal.padLocked])
+          assert.ok(apart(p.colour, under) >= 30, `${p.colour} on ${under}: ${apart(p.colour, under).toFixed(0)} apart`);
       assert.equal(JSON.stringify({ l, w, pal }), before);
     }
   }

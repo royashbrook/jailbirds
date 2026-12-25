@@ -681,6 +681,10 @@ a {
   box-shadow: none;
   text-align: left;
 }
+/* the focus ring goes round the inside of the row, or it would run across the answer under it */
+.jail .locked:focus-visible {
+  outline-offset: -3px;
+}
 .jail .why {
   padding: 0 14px 12px;
   font-weight: 700;

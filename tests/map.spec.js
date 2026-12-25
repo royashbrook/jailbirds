@@ -117,8 +117,21 @@ test("tapping a locked jail says, right there on the map, what opens it", async 
   // it was only asked: she is where she was, and the map opened again starts quiet
   expect(await map(page)).toEqual({ active: "jail1", unlocked: ["jail1"] });
   await page.click("#close");
-  await page.click("#map");
+  // by keyboard: the ring round the row stays off the answer under it. (chromium opens the map on the card, which
+  // scrolls here, and webkit on the row, so the row is focused by name)
+  await page.locator("#map").press("Enter");
   await expect(why).toHaveText("");
+  const row = jail.locator("button");
+  await row.focus();
+  await row.press("Enter");
+  await expect(why).toHaveText(/^still locked!/);
+  const ring = await row.evaluate((e) => {
+    const s = getComputedStyle(e), b = e.getBoundingClientRect(), text = document.createRange();
+    text.selectNodeContents(e.parentElement.querySelector(".why"));
+    return { shown: e.matches(":focus-visible") && s.outlineStyle !== "none", bottom: b.bottom + parseFloat(s.outlineOffset) + parseFloat(s.outlineWidth), text: text.getBoundingClientRect().top };
+  });
+  expect(ring.shown, "a focus ring").toBe(true);
+  expect(ring.bottom, "the ring's lower edge, over the answer").toBeLessThanOrEqual(ring.text);
 });
 
 test("two tabs: once the other tab saves the map, this one stops saving and says so", async ({ page, context }) => {
