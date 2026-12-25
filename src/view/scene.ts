@@ -334,6 +334,22 @@ export function trainingPieces(l: LevelDef, w: World, pal: Palette): Piece[] {
   return pieces;
 }
 
+/** where to stand at the intake desk, said without a word: a round mat with a ring round it and two footprints on
+ * it, toes to the desk. a step back from the middle of the spot, or the desk hides the front half of it at the
+ * opening view; still well inside the spot's own reach, which it does not change */
+export function standHere(desk: S<"checkin">, pal: Palette): Piece[] {
+  const to = Math.sign(desk.prop.y + desk.prop.h / 2 - desk.at.y) || 1, { x } = desk.at, z = desk.at.y - 8 * to;
+  const flat = (dx: number, dz: number, sx: number, sz: number, top: number, colour: string, shape: Shape = "cyl"): Piece =>
+    ({ shape, x: x + dx, y: top - 0.2, z: z + dz * to, sx, sy: 0.4, sz, ry: 0, colour });
+  return [
+    flat(0, 0, 18, 11, 1.55, pal.feet), flat(0, 0, 16.5, 9.7, 1.65, pal.spot),
+    // a wide sole turned out a little, a small heel, and the narrow of the shoe joining them
+    ...[-1, 1].flatMap((side) => [
+      flat(side * 6.2, 3.4, 3.4, 4.4, 1.75, pal.feet), flat(side * 4.8, -5.4, 2.4, 2.4, 1.75, pal.feet), flat(side * 5.3, -2, 3.2, 5.6, 1.75, pal.feet, "box"),
+    ]),
+  ];
+}
+
 /** gold, and a warm brass for what stands under it */
 export const GOLD = "#ffcf33", BRASS = "#c9953a";
 /** the later pads' things, drawn in their own bright colours, the same by day and by night */
@@ -723,7 +739,7 @@ export function buildScene(l: LevelDef, w: World, pal: Palette): Built {
   const spot = (x: number, z: number) => add("cyl", x, 1.4, z, 17, 0.4, 11, pal.spot);
   for (const s of l.stations) {
     if (s.kind === "checkin") {
-      spot(s.at.x, s.at.y);
+      pieces.push(...standHere(s, pal));
       box(s.prop.x + s.prop.w / 2, s.prop.y + s.prop.h / 2, s.prop.w, s.prop.h, 13, pal.wood);
       // a pile of folded orange shirts
       for (let k = 0; k < 3; k++) box(s.prop.x + 26, s.prop.y + s.prop.h / 2, 16, 12, 2.2, k % 2 ? "#ff8a3d" : "#ffffff", 13 + k * 2.2);

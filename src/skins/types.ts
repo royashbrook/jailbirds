@@ -19,6 +19,8 @@ export interface Palette {
   road: string;
   roadLine: string;
   spot: string;
+  /** the footprints on the spot behind the intake desk, and the ring round them */
+  feet: string;
   pad: string;
   padLocked: string;
   padFill: string;
