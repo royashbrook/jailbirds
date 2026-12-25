@@ -69,15 +69,26 @@ export function sightWalls(l: LevelDef, w: World, pal: Palette): SightWall[] {
     .map((p) => ({ x0: p.x - p.sx / 2, x1: p.x + p.sx / 2, z0: p.z - p.sz / 2, z1: p.z + p.sz / 2, top: UPPER_WALL_H, nx: p.nx, nz: p.nz }));
   return [...low, ...tall];
 }
+/** what cuts the tall walls away this frame: where the warden is, and whether any are drawn tall at all (1 or 0).
+ * the shader that draws them and `seesFloor` read this same object, so neither can think a wall is there when the
+ * other does not. set once a frame, by `aimCut` */
+export interface WallCut { wallFocus: { value: Vector2 }; wallsTall: { value: number } }
+export const wallCut = (): WallCut => ({ wallFocus: { value: new Vector2() }, wallsTall: { value: 1 } });
+/** from this many degrees of tilt the tall walls are drawn; lower than that they would hide the whole jail */
+export const TALL_FROM = 30;
+export function aimCut(cut: WallCut, x: number, y: number, tilt: number) {
+  cut.wallFocus.value.set(x, y);
+  cut.wallsTall.value = tilt >= TALL_FROM ? 1 : 0;
+}
 /** whether a spot on the floor can be seen from the eye, over and past the walls. a tall wall is in the way only
- * while it is drawn: the cut in `upperWallBatch` below, by the same three rules, worked out here for one spot */
-export function seesFloor(ws: SightWall[], eye: { x: number; y: number; z: number }, focus: { x: number; y: number }, tilt: number, x: number, y: number): boolean {
+ * while it is drawn: the cut in `upperWallBatch` below, off the same `cut`, worked out here for one spot */
+export function seesFloor(ws: SightWall[], eye: { x: number; y: number; z: number }, cut: WallCut, x: number, y: number): boolean {
   // never quite straight down an axis, so nothing divides by zero. asked for many spots a frame: it makes nothing
-  const dx = x - eye.x || 1e-6, dz = y - eye.z || 1e-6;
+  const dx = x - eye.x || 1e-6, dz = y - eye.z || 1e-6, focus = cut.wallFocus.value;
   for (const b of ws) {
     if (b.nx || b.nz) {
       const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
-      if (tilt < 30 || b.nx * (eye.x - cx) + b.nz * (eye.z - cz) >= 0 || b.nx * (focus.x - cx) + b.nz * (focus.y - cz) >= 0) continue;
+      if (!cut.wallsTall.value || b.nx * (eye.x - cx) + b.nz * (eye.z - cz) >= 0 || b.nx * (focus.x - cx) + b.nz * (focus.y - cz) >= 0) continue;
     }
     // along the line from the eye (0) to the spot (1): from where it comes down to the wall's top, is it ever over the wall
     const xa = (b.x0 - eye.x) / dx, xb = (b.x1 - eye.x) / dx, za = (b.z0 - eye.z) / dz, zb = (b.z1 - eye.z) / dz;
@@ -106,25 +117,26 @@ export function doorBarPieces(l: LevelDef, w: World, pal: Palette): Piece[] {
   return pieces;
 }
 
-/** A dedicated opaque material cuts just the upper walls, never shared furniture or people. Camera
- * uniforms already describe the frame being drawn, avoiding a second camera state or a one-frame-late
- * instance-buffer rewrite. A far wall also cuts when the player is outside it, so a neighbouring
- * room cannot hide the warden walking down the hall. Below 30 degrees the whole upper layer cuts. */
-function upperWallBatch(pieces: UpperWallPiece[], wallFocus: Vector2) {
+/** A dedicated opaque material cuts just the upper walls, never shared furniture or people. The camera's
+ * place comes from its own uniform, which already describes the frame being drawn, and the rest from the
+ * shared `cut`, so there is no one-frame-late instance-buffer rewrite. A far wall also cuts when the player
+ * is outside it, so a neighbouring room cannot hide the warden walking down the hall. Below TALL_FROM
+ * degrees the whole upper layer cuts. */
+export function upperWallBatch(pieces: UpperWallPiece[], cut: WallCut) {
   const geometry = new BoxGeometry(1, 1, 1);
   geometry.setAttribute("wallNormal", new InstancedBufferAttribute(new Float32Array(pieces.flatMap(p => [p.nx, p.nz])), 2));
   const material = new MeshLambertMaterial();
-  const focus = { value: wallFocus };
   material.onBeforeCompile = s => {
-    s.uniforms.wallFocus = focus;
+    s.uniforms.wallFocus = cut.wallFocus;
+    s.uniforms.wallsTall = cut.wallsTall;
     s.vertexShader = s.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute vec2 wallNormal;\nuniform vec2 wallFocus;\nvarying float vWallCut;")
+      .replace("#include <common>", "#include <common>\nattribute vec2 wallNormal;\nuniform vec2 wallFocus;\nuniform float wallsTall;\nvarying float vWallCut;")
       .replace("#include <begin_vertex>", `#include <begin_vertex>
 vec3 wallCentre = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 vec2 wallFacing = (mat3(modelMatrix) * vec3(wallNormal.x, 0.0, wallNormal.y)).xz;
 float nearSide = step(0.0, dot(wallFacing, cameraPosition.xz - wallCentre.xz));
 float outside = step(0.0, dot(wallFacing, wallFocus - wallCentre.xz));
-vWallCut = max(max(nearSide, outside), 1.0 - step(0.5, abs(viewMatrix[1][2])));`);
+vWallCut = max(max(nearSide, outside), 1.0 - wallsTall);`);
     s.fragmentShader = s.fragmentShader
       .replace("#include <common>", "#include <common>\nvarying float vWallCut;")
       .replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\nif (vWallCut > 0.5) discard;");
@@ -663,14 +675,16 @@ export interface PadMesh { pad: PadDef; frame: Mesh; fill: Mesh; w: number; h: n
 /** `decor` is how many pieces the later pads' things took; `sky` the ones up beyond the north fence, from `skyZ` north */
 export interface Built {
   group: Group; pads: PadMesh[]; rubble: string[]; stones: number; care: number; gym: number; tiers: number; training: number; decor: number;
-  sky: Group; skyZ: number; wallFocus: Vector2; dispose(): void;
+  sky: Group; skyZ: number; cut: WallCut;
+  /** how many pieces the doorway stripes and the mat with the footprints took */
+  marks: { stripes: number; feet: number }; dispose(): void;
 }
 
 type S<K extends AnyStation["kind"]> = Extract<AnyStation, { kind: K }>;
 
 export function buildScene(l: LevelDef, w: World, pal: Palette): Built {
   const pieces: Piece[] = [];
-  let care = 0, gym = 0;
+  let care = 0, gym = 0, feet = 0;
   const add = (shape: Shape, x: number, y: number, z: number, sx: number, sy: number, sz: number, colour: string, ry = 0) =>
     pieces.push({ shape, x, y, z, sx, sy, sz, ry, colour });
   /** a box standing on the floor at x,z (centre), w wide, d deep, h tall */
@@ -741,7 +755,9 @@ export function buildScene(l: LevelDef, w: World, pal: Palette): Built {
   }
   pieces.push(...yardPieces(l, pal));
   pieces.push(...doorBarPieces(l, w, pal));
+  const beforeStripes = pieces.length;
   pieces.push(...doorMarks(l, w, pal));
+  const stripes = pieces.length - beforeStripes;
   const beforeTiers = pieces.length;
   pieces.push(...roomTierPieces(l, w, pal));
   const tiers = pieces.length - beforeTiers;
@@ -757,7 +773,9 @@ export function buildScene(l: LevelDef, w: World, pal: Palette): Built {
   const spot = (x: number, z: number) => add("cyl", x, 1.4, z, 17, 0.4, 11, pal.spot);
   for (const s of l.stations) {
     if (s.kind === "checkin") {
+      const before = pieces.length;
       pieces.push(...standHere(s, pal));
+      feet += pieces.length - before;
       box(s.prop.x + s.prop.w / 2, s.prop.y + s.prop.h / 2, s.prop.w, s.prop.h, 13, pal.wood);
       // a pile of folded orange shirts
       for (let k = 0; k < 3; k++) box(s.prop.x + 26, s.prop.y + s.prop.h / 2, 16, 12, 2.2, k % 2 ? "#ff8a3d" : "#ffffff", 13 + k * 2.2);
@@ -865,8 +883,8 @@ export function buildScene(l: LevelDef, w: World, pal: Palette): Built {
   group.add(sky);
   const skyZ = skyPieces.length ? Math.max(...skyPieces.map((p) => p.z)) : -Infinity;
 
-  const wallFocus = new Vector2();
-  const upper = upperWallBatch(upperWallPieces(l, w, pal), wallFocus);
+  const cut = wallCut();
+  const upper = upperWallBatch(upperWallPieces(l, w, pal), cut);
   group.add(upper);
   disposables.push(upper, upper.geometry, upper.material as Material);
 
@@ -921,7 +939,8 @@ export function buildScene(l: LevelDef, w: World, pal: Palette): Built {
     decor,
     sky,
     skyZ,
-    wallFocus,
+    cut,
+    marks: { stripes, feet },
     dispose: () => disposables.forEach((d) => d.dispose()),
   };
 }

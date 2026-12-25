@@ -14,7 +14,7 @@ export type Thumb = { ox: number; oy: number; x: number; y: number; r: number } 
 /** `lift` is how far the warden rides up off the floor (on a unicorn); only his own signs follow it. `sees` is
  * whether no wall hides a spot on the floor */
 type View = {
-  screen(x: number, h: number, y: number, out: ScreenPoint): ScreenPoint; height: number; lift?(w: World): number; sees?(x: number, y: number): boolean;
+  screen(x: number, h: number, y: number, out: ScreenPoint): ScreenPoint; height: number; lift?(w: World): number; sees(x: number, y: number): boolean;
 };
 type S<K extends AnyStation["kind"]> = Extract<AnyStation, { kind: K }>;
 
@@ -296,7 +296,7 @@ export function createOverlay(root: HTMLElement, counter?: HTMLElement | null) {
     }
     /** the middle of a pad, or a corner of it, on the screen with no wall in front */
     function shows(x: number, y: number) {
-      return !view.sees || PAD_SPOTS.some(([dx, dy]) => within(view.screen(x + dx, 2, y + dy, edge)) && view.sees!(x + dx, y + dy));
+      return PAD_SPOTS.some(([dx, dy]) => within(view.screen(x + dx, 2, y + dy, edge)) && view.sees(x + dx, y + dy));
     }
     function coversWarden(x: number, y: number, s: Slot) {
       return left < x + s.w + CLEAR && right > x - CLEAR && top < y + s.h + CLEAR && bottom > y - CLEAR;
