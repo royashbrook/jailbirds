@@ -21,6 +21,8 @@ export interface Palette {
   spot: string;
   /** the footprints on the spot behind the intake desk, and the ring round them */
   feet: string;
+  /** the stripes through every open doorway */
+  way: string;
   pad: string;
   padLocked: string;
   padFill: string;

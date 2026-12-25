@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { create } from "../src/engine/sim.ts";
+import { create, isOpen } from "../src/engine/sim.ts";
 import { LEVELS } from "../src/content/jail.ts";
 import { pegs } from "../src/skins/pegs.ts";
+import { doorMid } from "../src/engine/geom.ts";
 import { DEFAULT_CAMERA } from "../src/view/camera.ts";
-import { DESK_H, standHere } from "../src/view/scene.ts";
+import { DESK_H, doorMarks, standHere } from "../src/view/scene.ts";
 
 // marks painted on the floor that say something without a word
 const reach = (p) => ({ x: p.sx * (p.shape === "box" ? 0.5 : 1), z: p.sz * (p.shape === "box" ? 0.5 : 1) });
@@ -55,3 +56,43 @@ for (const dark of [false, true])
         assert.ok(Math.hypot(rim.x + Math.cos(a) * reach(rim).x - desk.at.x, rim.z + Math.sin(a) * reach(rim).z - desk.at.y) <= desk.r);
     }
   });
+
+test("every open doorway has stripes on the floor through it, the way he walks; a shut one has none", () => {
+  for (let level = 0; level < LEVELS.length; level++) for (const dark of [false, true]) {
+    const l = LEVELS[level], pal = pegs.palette(dark), w = create(LEVELS, level, 3);
+    for (const bought of [[], ["cell3"], l.pads.map((p) => p.id)]) {
+      w.bought = bought;
+      const before = JSON.stringify({ l, w, pal });
+      const marks = doorMarks(l, w, pal);
+      let mine = 0;
+      for (const room of l.rooms) for (const d of room.doors) {
+        const { mid, out } = doorMid(room, d);
+        // along the wall and through it, from the middle of the gap
+        const here = marks.map((p) => ({ p, along: (p.x - mid.x) * -out.y + (p.z - mid.y) * out.x, through: (p.x - mid.x) * out.x + (p.z - mid.y) * out.y, r: reach(p) }))
+          .filter((m) => Math.abs(m.along) < d.width / 2 && Math.abs(m.through) < 12);
+        const where = `${l.id} ${room.id} ${d.side} door, ${bought.length} bought`;
+        if (!isOpen(w, room.locked)) {
+          assert.equal(here.length, 0, `${where}: shut, no way through`);
+          continue;
+        }
+        mine += here.length;
+        assert.ok(here.length >= 3, `${where}: ${here.length} stripes`);
+        const half = (m, a) => (a ? m.r.x : m.r.z);
+        for (const m of here) {
+          const across = half(m, out.x === 0), deep = half(m, out.x !== 0);
+          assert.ok(Math.abs(m.along) + across <= d.width / 2, `${where}: inside the gap`);
+          assert.ok(deep - Math.abs(m.through) > 3 + 4, `${where}: on the floor on both sides of the wall`);
+          assert.ok(deep > across, `${where}: long the way he walks`);
+          assert.ok(painted(m.p), where);
+        }
+        // from one side of the gap to the other, evenly
+        const at = here.map((m) => m.along).sort((a, b) => a - b);
+        assert.ok(Math.abs(at[0] + at.at(-1)) < 1e-9 && at.at(-1) - at[0] > d.width / 2 - 1, `${where}: across the whole gap`);
+      }
+      assert.equal(mine, marks.length, "no stripe anywhere but in a door");
+      // told apart from the floor they lie on, and from a price tag's pad
+      assert.ok(marks.every((p) => p.colour === pal.way && p.colour !== pal.pad && p.colour !== pal.padLocked));
+      assert.equal(JSON.stringify({ l, w, pal }), before);
+    }
+  }
+});

@@ -235,6 +235,8 @@ const light: Palette = {
   spot: "#c3dbf2",
   // the warden's own blue, deep enough to stand out on the spot
   feet: "#2f4fa8",
+  // the yellow of the arrow to the desk: this way
+  way: "#f2b84b",
   pad: "#2fa35f",
   padLocked: "#9b95a3",
   padFill: "#5fd08a",

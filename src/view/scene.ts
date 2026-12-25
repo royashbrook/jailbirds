@@ -350,6 +350,23 @@ export function standHere(desk: S<"checkin">, pal: Palette): Piece[] {
   ];
 }
 
+/** the way through every open doorway: stripes across the gap, running the way he walks, on the floor either side of
+ * the wall. a gap between two rooms has none, so a door reads as a door. a shut room has none until it is bought,
+ * nor does a door he may not use. all inside the gap: paint, nothing to walk round */
+export function doorMarks(l: LevelDef, w: World, pal: Palette): Piece[] {
+  const wide = 6, step = 11, long = 22;
+  return l.rooms.filter((r) => isOpen(w, r.locked)).flatMap((room) => room.doors.filter((d) => d.actors !== false).flatMap((d) => {
+    const { mid, out } = doorMid(room, d), n = Math.floor((d.width + step - wide) / step);
+    return Array.from({ length: n }, (_, i): Piece => {
+      const along = (i - (n - 1) / 2) * step;
+      return {
+        shape: "box", x: mid.x - out.y * along, y: 1.25, z: mid.y + out.x * along,
+        sx: out.x ? long : wide, sy: 0.4, sz: out.x ? wide : long, ry: 0, colour: pal.way,
+      };
+    });
+  }));
+}
+
 /** gold, and a warm brass for what stands under it */
 export const GOLD = "#ffcf33", BRASS = "#c9953a";
 /** the later pads' things, drawn in their own bright colours, the same by day and by night */
@@ -724,6 +741,7 @@ export function buildScene(l: LevelDef, w: World, pal: Palette): Built {
   }
   pieces.push(...yardPieces(l, pal));
   pieces.push(...doorBarPieces(l, w, pal));
+  pieces.push(...doorMarks(l, w, pal));
   const beforeTiers = pieces.length;
   pieces.push(...roomTierPieces(l, w, pal));
   const tiers = pieces.length - beforeTiers;
