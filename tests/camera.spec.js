@@ -243,7 +243,7 @@ for (const turn of [-180, -90, 0, 90, 180])
 for (const viewport of [
   { width: 320, height: 568 }, { width: 360, height: 605 }, { width: 320, height: 640 }, { width: 360, height: 690 },
   { width: 360, height: 780 }, { width: 375, height: 667 }, { width: 430, height: 932 },
-  { width: 844, height: 390 }, { width: 932, height: 430 },
+  { width: 844, height: 390 }, { width: 932, height: 430 }, { width: 667, height: 375 }, { width: 568, height: 320 },
   { width: 1024, height: 1366 }, { width: 1366, height: 1024 },
 ])
   test(`${viewport.width}x${viewport.height}: camera controls leave a live preview visible`, async ({ page }) => {
