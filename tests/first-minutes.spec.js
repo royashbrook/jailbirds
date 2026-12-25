@@ -75,38 +75,82 @@ test("with a clear way to the desk in view, the arrow stands over the spot behin
   expect(a.turn).toBe(90);
 });
 
-test("following the arrow takes a brand new warden behind the desk, and then it goes", async ({ page }) => {
-  await page.setViewportSize(PORTRAIT[0]);
-  await page.goto("/");
-  await expect(page.locator("#tip")).toHaveText(CHECKIN, { timeout: 30000 });
+/** a new player who follows the arrow: look where it points, push the stick that way, let go, look again,
+ * until it goes. each push is sized to cover about the same ground however long a look takes on this
+ * machine, the way walkTo sizes its pulses (helpers.js): a slow runner takes a second and more for each
+ * look, and a full push held that long carried him far past a corner, back and forth. the budget is in
+ * looks, not game seconds, so a machine that is only slow to answer never runs it out; one that leads him
+ * into a wall does. gives where he stopped and the way he went */
+async function followArrow(page) {
   const box = await page.locator("#jail").boundingBox();
   const cx = Math.round(box.x + box.width / 2), cy = Math.round(box.y + box.height / 2);
+  const went = [];
   await page.mouse.move(cx, cy);
   await page.mouse.down();
   try {
-    let start = null;
-    for (;;) {
+    let last = null;
+    for (let looks = 0; ; looks++) {
+      // let go before looking: what is read back is where he stands, not somewhere he is still running from
+      await page.mouse.move(cx, cy);
       const a = await deskArrow(page);
       if (!a.shown) break;
-      const s = await state(page);
-      start ??= s.steps;
-      if (s.steps - start > 60 * 30) throw new Error(`still following the arrow after 30s, at ${Math.round(s.agents[0].x)},${Math.round(s.agents[0].y)}`);
-      // the stick goes from the warden toward where the arrow points, the way a thumb would, a short push
-      // at a time and then a look again: a slow machine's long frames must not carry him far past a corner
+      const s = await state(page), me = s.agents[0];
+      went.push([Math.round(me.x), Math.round(me.y)]);
+      if (looks >= 200) throw new Error(`still following the arrow after 200 looks, at ${went.at(-1)}; the way: ${went.slice(-12).join(" ")}`);
+      // how long a push lasts here: about one look, from the last one, never under a tenth of a second
+      const seconds = last === null ? 0.5 : Math.max(0.1, (s.steps - last) / 60);
+      last = s.steps;
       const rad = (a.turn * Math.PI) / 180;
       const tipX = a.ball.x + a.ball.w / 2 + Math.cos(rad) * 70, tipY = a.ball.y + a.ball.h / 2 + Math.sin(rad) * 70;
       const dx = tipX - a.warden.x, dy = tipY - a.warden.y, d = Math.hypot(dx, dy) || 1;
-      const push = Math.min(40, Math.max(6, d / 3));
-      await page.mouse.move(Math.round(cx + (dx / d) * push), Math.round(cy + (dy / d) * push));
-      await untilSim(page, (t) => t.steps >= s.steps + 6, 2, "a short push");
-      await page.mouse.move(cx, cy);
+      // about 16 of the jail's units a push, fewer once the arrow's tip is only a few dozen pixels off
+      const push = 44 * Math.min(1, Math.min(16, d / 4) / (s.speed * seconds));
+      // past the stick's dead middle (2.2px) whatever the rounding, and inside its ring
+      const r = Math.min(43, Math.max(3, push));
+      await page.mouse.move(Math.round(cx + (dx / d) * r), Math.round(cy + (dy / d) * r));
+      await waitFrames(page, 1);
     }
   } finally {
     await page.mouse.up();
   }
-  const p = (await state(page)).agents[0];
-  expect(Math.hypot(p.x - DESK.at.x, p.y - DESK.at.y)).toBeLessThan(DESK.r);
+  return { at: (await state(page)).agents[0], went };
+}
+
+test("following the arrow takes a brand new warden behind the desk, and then it goes", async ({ page }) => {
+  test.setTimeout(180000);
+  await page.setViewportSize(PORTRAIT[0]);
+  await page.goto("/");
+  await expect(page.locator("#tip")).toHaveText(CHECKIN, { timeout: 30000 });
+  const { at } = await followArrow(page);
+  expect(Math.hypot(at.x - DESK.at.x, at.y - DESK.at.y)).toBeLessThan(DESK.r);
   await untilSim(page, (s) => s.agents.some((b) => b.state === "ready"), 5, "a check-in at the desk");
+});
+
+// the deploy runner of #77's first release took about half a second for each pointer move and a quarter for each
+// read (run 51721945275), and a walk that pushed for a fixed time each look ran out of game time on the way.
+// the same lag here, the pointer events still real, only their delivery and the replies held back
+test("following the arrow still gets there when every move and read is slow to arrive", async ({ page, browserName }) => {
+  // the runner that failed was chromium; the walk itself is the same in both engines, and this one is long
+  test.skip(browserName !== "chromium", "the lag is the test's, not the engine's");
+  test.setTimeout(240000);
+  await page.setViewportSize(PORTRAIT[0]);
+  await page.goto("/");
+  await expect(page.locator("#tip")).toHaveText(CHECKIN, { timeout: 30000 });
+  const move = page.mouse.move.bind(page.mouse), evaluate = page.evaluate.bind(page);
+  const lag = (ms) => new Promise((done) => setTimeout(done, ms));
+  page.mouse.move = async (...args) => {
+    await lag(230);
+    const result = await move(...args);
+    await lag(230);
+    return result;
+  };
+  page.evaluate = async (fn, arg) => {
+    const result = await evaluate(fn, arg);
+    await lag(230);
+    return result;
+  };
+  const { at } = await followArrow(page);
+  expect(Math.hypot(at.x - DESK.at.x, at.y - DESK.at.y)).toBeLessThan(DESK.r);
 });
 
 test("the arrow goes the moment the warden stands behind the desk, while the queue still waits", async ({ page }) => {
