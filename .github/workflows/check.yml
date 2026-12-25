@@ -5,9 +5,9 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    # a good run is now 23 to 30 minutes (255 browser cases); 30 killed a healthy main run of 316aaac
-    # near its last case. a stuck one still stops here, not at the 6 hour default
-    timeout-minutes: 45
+    # a good run now takes 36 to 44 minutes, nearly all of it browser cases; a limit too close once killed a
+    # healthy main run near its last case. a stuck one still stops here, not at the 6 hour default
+    timeout-minutes: 75
     # the browsers and all they need come in the image, so no run waits on a package mirror.
     # the tag is the playwright version in package.json: tests/ci.test.mjs holds the two together
     container:

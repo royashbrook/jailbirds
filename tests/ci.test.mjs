@@ -11,7 +11,9 @@ for (const name of ["check", "deploy"]) {
   test(`the ${name} job runs in the image for playwright ${want}, with a time limit and no install`, () => {
     const yml = read(`.github/workflows/${name}.yml`);
     assert.deepEqual(yml.match(/^ +image: .*$/gm), [`      image: mcr.microsoft.com/playwright:v${want}-noble`]);
-    assert.match(yml, /^    timeout-minutes: \d+$/m);
+    // the suite takes up to 44 minutes on a hosted runner: room over that, and still far under the 6 hour default
+    const limit = Number(yml.match(/^    timeout-minutes: (\d+)$/m)?.[1]);
+    assert.ok(limit >= 60 && limit <= 90, `a limit of ${limit} minutes`);
     assert.doesNotMatch(yml, /playwright install/);
   });
 }
