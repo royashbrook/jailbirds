@@ -2,10 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { create, step, restore, padVisible, STAMP_AT } from "../src/engine/sim.ts";
-import { LEVELS, MAP } from "../src/content/jail.ts";
+import { LEVELS, MAP, lockedText } from "../src/content/jail.ts";
 import { tryReadSlot, writeSlot } from "../src/lib/storage.ts";
 import {
-  ASIDE_KEY, MAP_KEY, OLD_KEY, fromOld, load, newAtlas, readMap, record, rows, save, startOver, travel, unlockNext,
+  ASIDE_KEY, MAP_KEY, OLD_KEY, fromOld, load, newAtlas, opens, readMap, record, rows, save, startOver, travel, unlockNext,
 } from "../src/lib/map.ts";
 
 // many jails on a map, one saved record for them all, and the old one-jail save moved over once and
@@ -76,6 +76,36 @@ test("the content: stable ids, display names, and two places coming later that a
   assert.deepEqual(rows(a, MAP).map((r) => r.state), ["here", "locked", "later", "later"]);
   a.unlocked.push("jail2");
   assert.deepEqual(rows(a, MAP).map((r) => r.state), ["here", "open", "later", "later"]);
+});
+
+test("a locked jail says what opens it: the level first, then the price tag, and what it says is what does", () => {
+  const a = newAtlas(LEVELS, 1);
+  const say = () => lockedText(opens(a, LEVELS, "jail2"), "jail1");
+  assert.equal(say(), "still locked! get to level 6, then pay the next jail price tag.");
+  // the level and the tag's name are the pad's own
+  assert.ok(say().includes(`level ${nextPad.rank},`) && say().includes(`the ${nextPad.label} price tag`));
+  // one level short, standing on the tag with the money for it: nothing is taken and it still says the level
+  a.world = onNextPad(500);
+  a.world.rank = nextPad.rank - 1;
+  stepN(a.world, 120);
+  assert.equal(a.world.coins, 500);
+  assert.equal(say(), "still locked! get to level 6, then pay the next jail price tag.");
+  // at the level it says only to pay, half paid too, and paying it is what opens the jail
+  a.world.rank = nextPad.rank;
+  assert.equal(say(), "still locked! pay the next jail price tag to open it.");
+  a.world.coins = 50;
+  stepN(a.world, 120);
+  assert.equal(a.world.paid.next, 50);
+  assert.equal(say(), "still locked! pay the next jail price tag to open it.");
+  a.world.coins = 150;
+  stepN(a.world, 120);
+  assert.equal(unlockNext(a, LEVELS), "jail2");
+  assert.equal(rows(a, MAP).find((r) => r.id === "jail2").state, "open");
+  // asked from a jail that does not have the tag, it names the one that does; a place no tag opens has no words
+  assert.equal(lockedText(opens(a, LEVELS, "jail2"), "jail2"), "still locked! pay the next jail price tag in pine hill to open it.");
+  assert.equal(lockedText({ rank: 6, reached: false, tag: "next jail", home: "jail1" }, "jail2"), "still locked! get to level 6 in pine hill, then pay the next jail price tag.");
+  assert.equal(opens(a, LEVELS, "jail3"), null);
+  assert.equal(lockedText(null, "jail1"), "still locked!");
 });
 
 test("an old jail 1 save moves over as jail 1, is written once, and the old save is left as it was", () => {

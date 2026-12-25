@@ -5,6 +5,7 @@
 // never says "jail" and the skins never decide what costs what.
 import type { Hint } from "../engine/sim.ts";
 import type { AnyStation, LevelDef, PadDef, Rect, RoomDef } from "../engine/types.ts";
+import type { Opens } from "../lib/map.ts";
 
 const CELLS = 8;
 const cellX = (i: number) => 28 + i * 84;
@@ -261,6 +262,14 @@ export const MAP: Place[] = [
   { id: "jail3", name: "snowy peak", later: true },
   { id: "jail4", name: "island bay", later: true },
 ];
+
+/** what a locked jail on the map says when tapped: what opens it, from the price tag itself. the level comes
+ * first while she is not there yet. the jail with the tag is named only when she is in another (`here`) */
+export function lockedText(by: Opens | null, here: string): string {
+  if (!by) return "still locked!";
+  const where = by.home === here ? "" : ` in ${MAP.find((p) => p.id === by.home)?.name ?? by.home}`;
+  return by.reached ? `still locked! pay the ${by.tag} price tag${where} to open it.` : `still locked! get to level ${by.rank}${where}, then pay the ${by.tag} price tag.`;
+}
 
 /** the little words that pop up in the world. `cure` is what someone says as the nurse treats them, by what
  * she treats them with: gentle and silly, never scary */

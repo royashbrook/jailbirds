@@ -217,7 +217,18 @@ export function startOver(a: Atlas, levels: LevelDef[], seed: number) {
   a.world = fresh(levels, a.active, seed, a.unlocked);
 }
 
-export type Row = { id: string; name: string; state: "here" | "open" | "locked" | "later" };
+/** what opens a locked jail: the price tag that names it, the jail that tag is in, the level the tag asks for
+ * and whether that jail is there yet. null when no tag opens it */
+export interface Opens { home: string; tag: string; rank: number; reached: boolean }
+export function opens(a: Atlas, levels: LevelDef[], id: string): Opens | null {
+  const home = levels.find((l) => nextOf(levels, l.id) === id), pad = home && opener(home);
+  if (!home || !pad) return null;
+  const w = home.id === a.active ? a.world : a.worlds[home.id];
+  const rank = pad.rank ?? 1, at = isObject(w) && typeof w.rank === "number" ? w.rank : 1;
+  return { home: home.id, tag: pad.label ?? pad.id, rank, reached: at >= rank };
+}
+
+export type Row ={ id: string; name: string; state: "here" | "open" | "locked" | "later" };
 /** the map as the screen lists it */
 export function rows(a: Atlas, places: { id: string; name: string; later?: true }[]): Row[] {
   return places.map((p) => ({

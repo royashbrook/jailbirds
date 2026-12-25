@@ -99,6 +99,28 @@ test("the next jail pad opens desert rock: later, go there, come back, and a rel
   expect(errors).toEqual([]);
 });
 
+test("tapping a locked jail says, right there on the map, what opens it", async ({ page }) => {
+  // a phone on its side has the least room for it
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.goto("/");
+  await page.click("#map");
+  const jail = page.locator('[data-jail="jail2"]'), why = jail.locator(".why");
+  await expect(why).toHaveText("");
+  const box = await jail.boundingBox();
+  expect(box.height).toBeGreaterThanOrEqual(48);
+  // on the name, not only on the lock: anywhere on the row will do
+  await page.mouse.click(box.x + 24, box.y + box.height / 2);
+  await expect(why).toHaveText("still locked! get to level 6, then pay the next jail price tag.");
+  const said = await why.boundingBox();
+  expect(said.y).toBeGreaterThanOrEqual(0);
+  expect(said.y + said.height).toBeLessThanOrEqual(390);
+  // it was only asked: she is where she was, and the map opened again starts quiet
+  expect(await map(page)).toEqual({ active: "jail1", unlocked: ["jail1"] });
+  await page.click("#close");
+  await page.click("#map");
+  await expect(why).toHaveText("");
+});
+
 test("two tabs: once the other tab saves the map, this one stops saving and says so", async ({ page, context }) => {
   const errors = watch(page);
   const record = (p) => p.evaluate(() => JSON.parse(localStorage.getItem("jailbirds:map")));
