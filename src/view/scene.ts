@@ -58,6 +58,35 @@ export function upperWallPieces(l: LevelDef, w: World, pal: Palette): UpperWallP
   return pieces;
 }
 
+/** a wall as something that stands in the way of the eye: its footprint, how tall, and for a tall one which way
+ * it faces out, to know when it is cut away */
+export interface SightWall { x0: number; x1: number; z0: number; z1: number; top: number; nx: number; nz: number }
+/** every wall as drawn: the low ones, and the tall ones over the rooms' outer walls */
+export function sightWalls(l: LevelDef, w: World, pal: Palette): SightWall[] {
+  const low = walls(l, (r) => isOpen(w, r.locked), true)
+    .map((r) => ({ x0: r.x, x1: r.x + r.w, z0: r.y, z1: r.y + r.h, top: WALL_H + WALL_CAP, nx: 0, nz: 0 }));
+  const tall = upperWallPieces(l, w, pal).filter((p) => p.sy > 10)
+    .map((p) => ({ x0: p.x - p.sx / 2, x1: p.x + p.sx / 2, z0: p.z - p.sz / 2, z1: p.z + p.sz / 2, top: UPPER_WALL_H, nx: p.nx, nz: p.nz }));
+  return [...low, ...tall];
+}
+/** whether a spot on the floor can be seen from the eye, over and past the walls. a tall wall is in the way only
+ * while it is drawn: the cut in `upperWallBatch` below, by the same three rules, worked out here for one spot */
+export function seesFloor(ws: SightWall[], eye: { x: number; y: number; z: number }, focus: { x: number; y: number }, tilt: number, x: number, y: number): boolean {
+  // never quite straight down an axis, so nothing divides by zero. asked for many spots a frame: it makes nothing
+  const dx = x - eye.x || 1e-6, dz = y - eye.z || 1e-6;
+  for (const b of ws) {
+    if (b.nx || b.nz) {
+      const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
+      if (tilt < 30 || b.nx * (eye.x - cx) + b.nz * (eye.z - cz) >= 0 || b.nx * (focus.x - cx) + b.nz * (focus.y - cz) >= 0) continue;
+    }
+    // along the line from the eye (0) to the spot (1): from where it comes down to the wall's top, is it ever over the wall
+    const xa = (b.x0 - eye.x) / dx, xb = (b.x1 - eye.x) / dx, za = (b.z0 - eye.z) / dz, zb = (b.z1 - eye.z) / dz;
+    const from = Math.max(1 - b.top / eye.y, Math.min(xa, xb), Math.min(za, zb)), to = Math.min(1, Math.max(xa, xb), Math.max(za, zb));
+    if (from <= to) return false;
+  }
+  return true;
+}
+
 /** The two sliding halves park beside a real open gap. Nothing closes over a resident route, and a
  * purchase opens the grille in the same scene rebuild that opens the room, without a second timer. */
 export function doorBarPieces(l: LevelDef, w: World, pal: Palette): Piece[] {
@@ -303,6 +332,39 @@ export function trainingPieces(l: LevelDef, w: World, pal: Palette): Piece[] {
     }
   }
   return pieces;
+}
+
+/** where to stand at the intake desk, said without a word: a round mat with a ring round it and two footprints on
+ * it, toes to the desk. a step back from the middle of the spot, or the desk hides the front half of it at the
+ * opening view; still well inside the spot's own reach, which it does not change */
+export function standHere(desk: S<"checkin">, pal: Palette): Piece[] {
+  const to = Math.sign(desk.prop.y + desk.prop.h / 2 - desk.at.y) || 1, { x } = desk.at, z = desk.at.y - 8 * to;
+  const flat = (dx: number, dz: number, sx: number, sz: number, top: number, colour: string, shape: Shape = "cyl"): Piece =>
+    ({ shape, x: x + dx, y: top - 0.2, z: z + dz * to, sx, sy: 0.4, sz, ry: 0, colour });
+  return [
+    flat(0, 0, 18, 11, 1.55, pal.feet), flat(0, 0, 16.5, 9.7, 1.65, pal.spot),
+    // a wide sole turned out a little, a small heel, and the narrow of the shoe joining them
+    ...[-1, 1].flatMap((side) => [
+      flat(side * 6.2, 3.4, 3.4, 4.4, 1.75, pal.feet), flat(side * 4.8, -5.4, 2.4, 2.4, 1.75, pal.feet), flat(side * 5.3, -2, 3.2, 5.6, 1.75, pal.feet, "box"),
+    ]),
+  ];
+}
+
+/** the way through every open doorway: stripes across the gap, running the way he walks, on the floor either side of
+ * the wall. a gap between two rooms has none, so a door reads as a door. a shut room has none until it is bought,
+ * nor does a door he may not use. all inside the gap: paint, nothing to walk round */
+export function doorMarks(l: LevelDef, w: World, pal: Palette): Piece[] {
+  const wide = 6, step = 11, long = 22;
+  return l.rooms.filter((r) => isOpen(w, r.locked)).flatMap((room) => room.doors.filter((d) => d.actors !== false).flatMap((d) => {
+    const { mid, out } = doorMid(room, d), n = Math.floor((d.width + step - wide) / step);
+    return Array.from({ length: n }, (_, i): Piece => {
+      const along = (i - (n - 1) / 2) * step;
+      return {
+        shape: "box", x: mid.x - out.y * along, y: 1.25, z: mid.y + out.x * along,
+        sx: out.x ? long : wide, sy: 0.4, sz: out.x ? wide : long, ry: 0, colour: pal.way,
+      };
+    });
+  }));
 }
 
 /** gold, and a warm brass for what stands under it */
@@ -679,6 +741,7 @@ export function buildScene(l: LevelDef, w: World, pal: Palette): Built {
   }
   pieces.push(...yardPieces(l, pal));
   pieces.push(...doorBarPieces(l, w, pal));
+  pieces.push(...doorMarks(l, w, pal));
   const beforeTiers = pieces.length;
   pieces.push(...roomTierPieces(l, w, pal));
   const tiers = pieces.length - beforeTiers;
@@ -694,7 +757,7 @@ export function buildScene(l: LevelDef, w: World, pal: Palette): Built {
   const spot = (x: number, z: number) => add("cyl", x, 1.4, z, 17, 0.4, 11, pal.spot);
   for (const s of l.stations) {
     if (s.kind === "checkin") {
-      spot(s.at.x, s.at.y);
+      pieces.push(...standHere(s, pal));
       box(s.prop.x + s.prop.w / 2, s.prop.y + s.prop.h / 2, s.prop.w, s.prop.h, 13, pal.wood);
       // a pile of folded orange shirts
       for (let k = 0; k < 3; k++) box(s.prop.x + 26, s.prop.y + s.prop.h / 2, 16, 12, 2.2, k % 2 ? "#ff8a3d" : "#ffffff", 13 + k * 2.2);

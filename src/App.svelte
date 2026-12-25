@@ -3,14 +3,14 @@
   import { capacity, DT, followers, freeBeds, goal, hint, player, rankNeed, step, type Goal } from "./engine/sim.ts";
   import { cues, gains, snap } from "./engine/cues.ts";
   import type { Stick, World } from "./engine/types.ts";
-  import { LEVELS, MAP, PICKED, WORDS, hintText } from "./content/jail.ts";
+  import { LEVELS, MAP, PICKED, WORDS, hintText, lockedText } from "./content/jail.ts";
   import { SCORE } from "./content/sound.ts";
   import { skinById } from "./skins/index.ts";
   import { createView, remember, type Past } from "./view/view.ts";
   import { createOverlay, type Thumb } from "./view/overlay.ts";
   import { CAMERA_CONTROLS, DEFAULT_CAMERA, cameraDrag, cameraPinch, cameraSettings, cameraStick, cameraWheel, type CameraSettings } from "./view/camera.ts";
   import { readJson, tryReadSlot, writeJson, writeSlot } from "./lib/storage.ts";
-  import { MAP_KEY, load, rows, save as saveMap, startOver, travel, unlockNext, type Atlas, type Row } from "./lib/map.ts";
+  import { MAP_KEY, load, opens, rows, save as saveMap, startOver, travel, unlockNext, type Atlas, type Row } from "./lib/map.ts";
   import { createSound } from "./lib/sound.ts";
   import { installControl } from "./install.ts";
   import { updateControl, type UpdateCheck } from "./pwa.ts";
@@ -187,6 +187,9 @@
   let jails = $state<Row[]>([]);
   let news = $state("");
   let travelNote = $state("");
+  // the locked jail tapped on the map, and what it says opens it
+  let asked = $state({ id: "", says: "" });
+  const ask = (id: string) => (asked = { id, says: lockedText(opens(atlas, LEVELS, id), atlas.active) });
   const placeName = (id: string) => MAP.find((p) => p.id === id)?.name ?? id;
   // a level up gets its own window: the new level, the money it paid, and a big ok. it is a
   // sheet like any other, so the jail holds still behind it. two at once wait their turn
@@ -358,6 +361,7 @@
   function openMap() {
     jails = rows(atlas, MAP);
     travelNote = "";
+    asked = { id: "", says: "" };
     sheet = "map";
   }
   /** go to another jail. the one she leaves is saved first, with the trip, in one write; if that
@@ -739,11 +743,19 @@
         <ul class="jails" id="jails">
           {#each jails as j (j.id)}
             <li class="jail" class:here={j.state === "here"} class:later={j.state === "later"} data-jail={j.id} data-state={j.state}>
-              <span class="jail-name">{j.name}</span>
-              {#if j.state === "here"}<span class="jail-note">you are here</span>
-              {:else if j.state === "open"}<button class="go" onclick={() => go(j.id)}>go</button>
-              {:else if j.state === "locked"}<span class="jail-note"><svg class="lock" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>locked</span>
-              {:else}<span class="jail-note">coming later</span>{/if}
+              {#if j.state === "locked"}
+                <!-- the whole row is the button: a tap anywhere on a locked jail gets an answer, right under it -->
+                <button class="locked" onclick={() => ask(j.id)}>
+                  <span class="jail-name">{j.name}</span>
+                  <span class="jail-note"><svg class="lock" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>locked</span>
+                </button>
+                <p class="why" role="status">{asked.id === j.id ? asked.says : ""}</p>
+              {:else}
+                <span class="jail-name">{j.name}</span>
+                {#if j.state === "here"}<span class="jail-note">you are here</span>
+                {:else if j.state === "open"}<button class="go" onclick={() => go(j.id)}>go</button>
+                {:else}<span class="jail-note">coming later</span>{/if}
+              {/if}
             </li>
           {/each}
         </ul>
