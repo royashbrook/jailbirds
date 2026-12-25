@@ -42,8 +42,9 @@ const assets = [
   "/",
   ...(await files("dist"))
     // the worker, the host config and anything under a dot directory never
-    // belong in the shell: one 404 in the list fails the whole install
-    .filter((f) => !f.endsWith("/sw.js") && !f.endsWith("/_headers") && !f.includes("/."))
+    // belong in the shell: one 404 in the list fails the whole install. the
+    // share card is for link previews only, the game never shows it
+    .filter((f) => !f.endsWith("/sw.js") && !f.endsWith("/_headers") && !f.includes("/.") && f !== "dist/og.png")
     .map((f) => f.slice(4)),
 ];
 const worker = await readFile("dist/sw.js", "utf8");
