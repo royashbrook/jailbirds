@@ -6,7 +6,14 @@ import { LEVELS, hintText } from "../src/content/jail.ts";
 // a phone on its side: the jail gets most of the screen. the hud and the buttons fit round it, none of them cut,
 // on another or on the jail, and every button a full 44px. phones held upright and the ipad keep the stacked
 // layout: the hud on top, the jail the full width, the tip and the buttons under it
-const LANDSCAPE = [{ width: 844, height: 390 }, { width: 667, height: 375 }, { width: 568, height: 320 }, { width: 740, height: 360 }, { width: 932, height: 430 }];
+// `tall`: the least share of the height the jail may have there. 844x390 is where the issue measured 52%; here it
+// is 73%, and the bar there leaves room for a runner whose fonts make the hud a few pixels taller. `inset`: the side
+// padding a phone with a notch or a camera cutout on its side adds (the page asks for viewport-fit=cover); 724x400
+// and 760x360 sit either side of where the level takes a line of its own
+const LANDSCAPE = [
+  { width: 844, height: 390, tall: 0.65 }, { width: 667, height: 375 }, { width: 568, height: 320 }, { width: 740, height: 360 },
+  { width: 932, height: 430, tall: 0.65 }, { width: 724, height: 400 }, { width: 760, height: 360 }, { width: 780, height: 360, inset: 47 },
+];
 const UPRIGHT = [{ width: 390, height: 844 }, { width: 360, height: 640 }, { width: 820, height: 1180 }, { width: 1180, height: 820 }];
 const PARTS = [".hud .logo", ".hud .corner", "#coins", "#line", "#crowd", "#rank", "#goal", "#tip", "#about", "#map", "#camera"];
 const BUTTONS = ["#about", "#map", "#camera"];
@@ -18,7 +25,9 @@ const LONGEST = ["alert", "riot", "guarded", "checkin", "nobed", "pickup", "hous
   .map((h) => hintText(h, "inmates"))
   .reduce((a, b) => (b.length > a.length ? b : a));
 
-/** the widest numbers the game reaches: a full jail of sixteen, a line of five, level 60, nine of ten stars, 19999 money */
+/** a late game as wide as the hud gets: a full jail of sixteen, a line of five, level 60, nine of ten stars, 19999
+ * money, and one helper of each kind, so the logo shows the whole crew (it grows with each kind hired) */
+const HELPERS = ["carrier", "escort", "clerk", "cleaner", "collector", "calmer"];
 function widest() {
   const L = LEVELS[0], w = create(LEVELS, 0, 5);
   Object.assign(w, { bought: L.pads.map((p) => p.id), rank: 60, stars: 9, coins: 19999, lineMax: 5 });
@@ -28,7 +37,23 @@ function widest() {
       state: "home", leader: -1, house: h.id, slot, station: "", seat: -1, needs: { food: 1, wash: 1, toilet: 1 }, unrest: 0,
       served: 0, rest: 0, t: 0, carry: 0, cash: 0, path: [], trail: [],
     }));
+  for (const kind of HELPERS)
+    w.agents.push({
+      id: w.nextId++, kind, x: L.helperHome.x, y: L.helperHome.y, face: 1, moving: false, walk: 0, look: 0, tags: [], state: "idle",
+      leader: -1, house: "", slot: -1, station: "", seat: -1, needs: {}, unrest: 0, served: 0, hurt: 0, rest: 0, t: 0, carry: 0, cash: 0,
+      path: [], trail: [], ...(kind === "collector" ? { banked: 0 } : {}),
+    });
   return w;
+}
+
+/** a notch or a camera cutout on the side: the play area padded in by that much each side, before the page's own css runs */
+async function padSides(page, inset) {
+  if (!inset) return;
+  await page.addInitScript((css) => document.addEventListener("DOMContentLoaded", () => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(css);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  }), `.play{padding-left:${inset}px!important;padding-right:${inset}px!important}`);
 }
 
 /** every piece of the screen, read in one go. with `line` the tip says that first, read before the next frame puts the
@@ -66,19 +91,20 @@ function fits(m, size, when) {
 }
 
 for (const size of LANDSCAPE)
-  test(`${size.width}x${size.height}: a phone on its side gives the jail most of the screen, the hud fits round it`, async ({ page, browserName }) => {
-    await page.setViewportSize(size);
+  test(`${size.width}x${size.height}${size.inset ? `, ${size.inset}px side insets` : ""}: a phone on its side gives the jail most of the screen, the hud fits round it`, async ({ page, browserName }) => {
+    await page.setViewportSize({ width: size.width, height: size.height });
+    await padSides(page, size.inset);
     await page.goto("/");
     await waitFrames(page, 3);
     const fresh = await measure(page);
     const tall = fresh.jail.height / size.height, area = (fresh.jail.width * fresh.jail.height) / (size.width * size.height);
-    console.log(`[landscape] ${browserName} ${size.width}x${size.height}: jail ${Math.round(fresh.jail.width)}x${Math.round(fresh.jail.height)}, ${Math.round(tall * 100)}% of the height, ${Math.round(area * 100)}% of the screen`);
-    // before this layout: 52%, 50% and 41% of the height. here 73%, 66% and 61%; the bar leaves room for a runner
-    // whose fonts make the hud a few pixels taller
-    expect(tall, "the jail's share of the height").toBeGreaterThanOrEqual(0.56);
+    console.log(`[landscape] ${browserName} ${size.width}x${size.height}${size.inset ? ` inset ${size.inset}` : ""}: jail ${Math.round(fresh.jail.width)}x${Math.round(fresh.jail.height)}, ${Math.round(tall * 100)}% of the height, ${Math.round(area * 100)}% of the screen`);
+    // before this layout: 52%, 50% and 41% of the height at 844x390, 667x375 and 568x320. here 73%, 66% and 61%; the
+    // bars leave room for a runner whose fonts make the hud a few pixels taller
+    expect(tall, "the jail's share of the height").toBeGreaterThanOrEqual(size.tall ?? 0.56);
     expect(area, "the jail's share of the screen").toBeGreaterThanOrEqual(0.54);
     // the jail stays wide: the phone turned sideways sees the desk from the start (first-minutes.spec.js)
-    expect(fresh.jail.width, "the jail's width").toBeGreaterThan(size.width * 0.9);
+    expect(fresh.jail.width, "the jail's width").toBeGreaterThan((size.width - 2 * (size.inset ?? 0)) * 0.9);
     fits(fresh, size, "a fresh game");
     // the longest thing the tip says, on the same frame: the jail does not move for it
     const long = await measure(page, LONGEST);
@@ -91,6 +117,7 @@ for (const size of LANDSCAPE)
     await waitFrames(page, 3);
     await expect(page.locator("#coins b")).toHaveText("19999");
     await expect(page.locator("#crowd b")).toHaveText("16/16");
+    await expect(page.locator(".hud .logo [data-crew]"), "the whole crew in the logo").toHaveCount(HELPERS.length + 2);
     const wide = await measure(page, LONGEST);
     fits(wide, size, "the widest numbers");
     expect(wide.jail, "the jail with the widest numbers").toEqual(fresh.jail);
@@ -111,4 +138,14 @@ for (const size of UPRIGHT)
     const [a, b, c] = BUTTONS.map(at);
     expect(Math.abs(a.y - b.y) + Math.abs(b.y - c.y)).toBeLessThan(1);
     expect(a.right <= b.x && b.right <= c.x).toBe(true);
+    // and main's layout, not the bands a phone on its side gets: the counts on a row under the logo and the version,
+    // the tip on a line of its own over the buttons, and the buttons their full size (58px tall on a phone, 68 on an
+    // ipad, a third of the row wide), never the bands' 64x48
+    for (const s of ["#coins", "#line", "#crowd", "#rank"]) expect(at(s).y, `${s} under the logo`).toBeGreaterThanOrEqual(at(".hud .logo").bottom - 0.5);
+    expect(at("#goal").y, "the goal under the counts").toBeGreaterThanOrEqual(at("#rank").bottom - 0.5);
+    expect(at("#tip").bottom, "the tip over the buttons").toBeLessThanOrEqual(a.y + 0.5);
+    for (const s of BUTTONS) {
+      expect(at(s).height, `${s} full height`).toBeGreaterThanOrEqual(58);
+      expect(at(s).width, `${s} full width`).toBeGreaterThanOrEqual(100);
+    }
   });

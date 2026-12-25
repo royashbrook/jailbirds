@@ -1228,6 +1228,7 @@ a {
     padding-top: max(6px, env(safe-area-inset-top));
   }
   .hud {
+    container: hud / inline-size;
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-areas: "logo stats corner" "logo goal corner";
@@ -1284,13 +1285,25 @@ a {
     height: 20px;
   }
 }
-/* and a narrower one (an iphone se or 8 on its side): the level has a line of its own under the counts from the
-   first frame, as on a phone held upright. the widest counts need about 420px, more than is left beside the
-   logo and the version there, and they must never wrap mid-game and move the jail */
-@media (orientation: landscape) and (max-height: 500px) and (max-width: 720px) {
+/* and where the band is narrower (an iphone se or 8 on its side, or a wider phone padded in round a notch): the
+   level has a line of its own under the counts from the first frame, as on a phone held upright. it goes by the
+   band's own width, insets and all, and by the widest the band ever holds: the logo with the whole crew (175px,
+   it grows with each kind hired), the version (about 90px), the gaps and the widest counts a late game reaches
+   (about 420px). so a hire or a fifth digit of money never wraps the counts mid-game and moves the jail */
+@container hud (max-width: 730px) {
   .rank {
     flex-basis: 100%;
     justify-content: center;
+  }
+}
+/* a browser too old for container queries (an iphone se of the first kind stops at ios 15) goes by the screen's
+   width instead, with room to spare for the padding */
+@supports not (container-type: inline-size) {
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 780px) {
+    .rank {
+      flex-basis: 100%;
+      justify-content: center;
+    }
   }
 }
 /* the build, small, like the rest of the house, with the jail's name under it */
