@@ -534,12 +534,6 @@ a {
   font-size: 13px;
   color: var(--ink-dim);
 }
-/* on a short screen the card stays as small as it was, clear of the warden */
-@media (max-height: 600px) {
-  .camera-how {
-    display: none;
-  }
-}
 .camera-card {
   padding: 14px;
   gap: 6px;
@@ -586,9 +580,13 @@ a {
 .camera-note {
   font-size: 13px;
 }
-/* and on a short screen less room round the heading and between the rows, so the warden it shows, feet and
-   all, stays above it under the taller hud of a phone. the sliders and buttons keep their full 44px */
-@media (max-height: 600px) {
+/* a screen up to 680 tall gets the small card: no how-to line, less room round the heading and between the
+   rows, so the warden it shows stays above it, feet and all, under a phone's taller hud. just over 680 the
+   full card still leaves him 16px of room. the sliders and buttons keep their full 44px */
+@media (max-height: 680px) {
+  .camera-how {
+    display: none;
+  }
   .camera-card {
     padding: 8px 14px;
     gap: 2px;
