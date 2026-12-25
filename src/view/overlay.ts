@@ -1,11 +1,11 @@
 // the words and signs over the 3d jail, as plain html laid over the canvas:
 // need bubbles, price tags, "full!", "no beds!", the squabble burst, the arrow
-// to trouble at the screen's edge, the "+3" that floats up when coins or a star
+// to trouble at the screen's edge, the arrow to the desk, the "+3" that floats up when coins or a star
 // come in, the ring where a pad was bought, the ring that fills over someone the
 // warden or a guard stands still by, what a patient says as the nurse treats them,
 // and the thumb stick. every element is made
 // once and reused; a frame only moves them and changes text that changed.
-import { cureOf, followers, HOLD, inCare, isDone, noBed, padVisible, SETTLE, wants } from "../engine/sim.ts";
+import { cureOf, followers, hint, HOLD, inCare, isDone, noBed, padVisible, route, SETTLE, wants } from "../engine/sim.ts";
 import type { Agent, AnyStation, LevelDef, World } from "../engine/types.ts";
 import type { Skin } from "../skins/types.ts";
 import type { ScreenPoint } from "./view.ts";
@@ -75,6 +75,9 @@ export function createOverlay(root: HTMLElement, counter?: HTMLElement | null) {
   // a slot is put in its place by a transform, and a scale on it would scale the place too
   const burst = make("burst", "<b></b>");
   const arrow = make("alert-arrow", "<i></i><b>!</b>");
+  // the way to the desk while the hint line says to stand behind it, which says it in words
+  const toDesk = make("go-arrow", "<i></i><b></b>");
+  toDesk.el.setAttribute("aria-hidden", "true");
   const stick = make("stick", "<i></i>");
   // the holds, the player's and each guard's: the sim says who and how far along, this only draws them
   const holds = Array.from({ length: 8 }, () => {
@@ -319,6 +322,16 @@ export function createOverlay(root: HTMLElement, counter?: HTMLElement | null) {
       move(nobed, pt.x, pt.y);
     }
     show(nobed, stalled && !!desk);
+    // a brand new warden starts out of sight of the desk the first hint names: an arrow shows the way
+    // until he stands there. over the spot when it is in view and nothing is in the way; until then at the
+    // edge of the screen, pointing to the next corner of the way he can walk there, so never into a wall
+    const lost = !!desk && hint(w, l).key === "checkin" && Math.hypot(me.x - desk.at.x, me.y - desk.at.y) > desk.r;
+    if (lost && desk) {
+      const next = route(w, l, me, desk.at)[0] ?? desk.at;
+      const straight = Math.hypot(next.x - desk.at.x, next.y - desk.at.y) < 1;
+      if (!straight || !pointTo(toDesk, desk.at.x, desk.at.y)) pointTo(toDesk, next.x, next.y, false);
+    }
+    show(toDesk, lost);
 
     // what just came in, over the warden's head, and a ring where a pad was bought.
     // the css floats and fades them; here they are placed, counted up and put away
@@ -464,23 +477,30 @@ export function createOverlay(root: HTMLElement, counter?: HTMLElement | null) {
       label(burst, said, () => (burst.el.firstElementChild!.textContent = said));
       move(burst, pt.x, pt.y);
       show(burst, pt.on);
-      view.screen(al.x, 0, al.y, pt);
-      const edge = 34;
+      pointing = !pointTo(arrow, al.x, al.y);
+    } else show(burst, false);
+    show(arrow, pointing);
+
+    /** an arrow to a spot on the floor: when it is in view and `over`, over it pointing down (or under it
+     * pointing up, with no room above), or else at the edge of the screen pointing the way to it. says
+     * whether it is in view */
+    function pointTo(s: Slot, x: number, y: number, over = true) {
+      view.screen(x, 0, y, pt);
+      const edge = 34, up = pt.y - 70 > edge;
       const inView = pt.on && pt.x > edge && pt.y > edge && pt.x < cssW - edge && pt.y < cssH - edge;
-      let angle = Math.PI / 2, ax = pt.x, ay = pt.y - 70;
-      if (!inView) {
+      let angle = (up ? 1 : -1) * Math.PI / 2, ax = pt.x, ay = pt.y + (up ? -70 : 70);
+      if (!inView || !over) {
         const cx = cssW / 2, cy = cssH / 2;
         angle = Math.atan2(pt.y - cy, pt.x - cx);
         const reach = Math.min(Math.abs((cx - edge) / Math.cos(angle) || Infinity), Math.abs((cy - edge) / Math.sin(angle) || Infinity));
         ax = cx + Math.cos(angle) * reach;
         ay = cy + Math.sin(angle) * reach;
       }
-      move(arrow, ax, ay);
+      move(s, ax, ay);
       const deg = String(Math.round((angle * 180) / Math.PI));
-      label(arrow, deg, () => (arrow.el.style.setProperty("--turn", `${deg}deg`)));
-      pointing = !inView;
-    } else show(burst, false);
-    show(arrow, pointing);
+      label(s, deg, () => (s.el.style.setProperty("--turn", `${deg}deg`)));
+      return inView;
+    }
 
     // the thumb stick where the finger went down
     if (thumb) {

@@ -241,7 +241,8 @@ for (const turn of [-180, -90, 0, 90, 180])
   });
 
 for (const viewport of [
-  { width: 320, height: 568 }, { width: 430, height: 932 },
+  { width: 320, height: 568 }, { width: 360, height: 605 }, { width: 320, height: 640 }, { width: 360, height: 690 },
+  { width: 360, height: 780 }, { width: 375, height: 667 }, { width: 430, height: 932 },
   { width: 844, height: 390 }, { width: 932, height: 430 },
   { width: 1024, height: 1366 }, { width: 1366, height: 1024 },
 ])
@@ -259,15 +260,22 @@ for (const viewport of [
           const card = document.querySelector(".camera-card").getBoundingClientRect();
           const p = window.__jailbirds.warden();
           const x = surface.x + p.x, y = surface.y + p.y;
+          // his feet too, where the camera looks, with room to spare: how far they are from the card, less
+          // than nothing when under it. a few pixels of room went to nothing on a runner with other fonts
+          const me = window.__jailbirds.state().agents[0], f = window.__jailbirds.spot(me.x, me.y);
+          const fx = surface.x + f.x, fy = surface.y + f.y;
+          const out = Math.max(card.x - fx, fx - card.right, card.y - fy, fy - card.bottom);
           return {
             inside: p.on && x >= surface.x && x <= surface.right && y >= surface.y && y <= surface.bottom,
             covered: x >= card.x && x <= card.right && y >= card.y && y <= card.bottom,
+            feet: out,
             card: card.toJSON(), scroll: document.documentElement.scrollWidth,
             controls: [...document.querySelectorAll('.camera-card input, .camera-card button')].map(e => e.getBoundingClientRect().toJSON()),
           };
         });
         expect(m.inside).toBe(true);
         expect(m.covered).toBe(false);
+        expect(m.feet, "room between his feet and the card").toBeGreaterThanOrEqual(16);
         expect(m.scroll).toBe(viewport.width);
         expect(m.card.x).toBeGreaterThanOrEqual(0);
         expect(m.card.right).toBeLessThanOrEqual(viewport.width);

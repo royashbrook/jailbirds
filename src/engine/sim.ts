@@ -190,8 +190,14 @@ export function freeBeds(w: World, l: LevelDef) {
   return capacity(w, l) - promised;
 }
 const queued = (w: World) => w.agents.filter((a) => a.state === "queue").sort((a, b) => a.t - b.t);
-/** the check-in queue is waiting and every bed is spoken for */
-export const noBed = (w: World, l: LevelDef) => queued(w).length > 0 && freeBeds(w, l) <= 0;
+const checkedIn = (w: World) => w.agents.some((a) => a.state === "ready");
+/** the check-in queue is waiting, every bed is spoken for, and nobody checked in is still on the way to the
+ * bed they were promised, waiting at the desk or led there: a bed with someone coming for it is not a missing one */
+export const noBed = (w: World, l: LevelDef) =>
+  queued(w).length > 0 && freeBeds(w, l) <= 0 && !w.agents.some((a) => a.state === "ready" || (a.state === "follow" && !a.house));
+/** a check-in can happen: someone queued, a bed for them, and a spot by the desk for them to stand in */
+const canCheckIn = (w: World, l: LevelDef) =>
+  queued(w).length > 0 && freeBeds(w, l) > 0 && w.agents.filter((a) => a.state === "ready").length < all(l, "checkin").reduce((n, s) => n + s.out.length, 0);
 export const rankNeed = (w: World, l: LevelDef) => l.rankStars[Math.min(w.rank - 1, l.rankStars.length - 1)];
 
 /** the one judge of how someone feels, worst first: a need run out, unrest built up, a need low */
@@ -1398,8 +1404,9 @@ export function hint(w: World, l: LevelDef): Hint {
   // someone sick cannot get better without the nurse, so they come before the next busload
   const poorly = w.agents.find((a) => a.sick && careWaiting(w, l, a));
   if (poorly) return careHint(poorly);
-  if (queued(w).length) return noBed(w, l) ? { key: "nobed" } : { key: "checkin" };
-  if (w.agents.some((a) => a.state === "ready")) return { key: "pickup" };
+  if (canCheckIn(w, l)) return { key: "checkin" };
+  if (checkedIn(w)) return { key: "pickup" };
+  if (noBed(w, l)) return { key: "nobed" };
   if (w.agents.some((a) => atEase(a) && isDone(l, a))) return { key: "done" };
   if (w.agents.some((a) => careWaiting(w, l, a))) return { key: "care" };
   const errand = w.agents.map((a) => (atEase(a) ? wants(l, a, true) : null)).find(Boolean);

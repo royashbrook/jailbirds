@@ -209,6 +209,14 @@ a {
   height: 6px;
   border-radius: 3px;
 }
+/* a phone held upright: the level has a row of its own under the counts from the first frame, so the counts
+   growing all game long never wrap the row and move the jail under it */
+@media (max-width: 500px) {
+  .rank {
+    flex-basis: 100%;
+    justify-content: center;
+  }
+}
 .zoom {
   position: absolute;
   left: 10px;
@@ -274,7 +282,8 @@ a {
 .stat b {
   font-variant-numeric: tabular-nums;
 }
-.stat span {
+.stat span,
+.rank .word {
   font-size: 11px;
   color: var(--ink-dim);
 }
@@ -525,12 +534,6 @@ a {
   font-size: 13px;
   color: var(--ink-dim);
 }
-/* on a short screen the card stays as small as it was, clear of the warden */
-@media (max-height: 600px) {
-  .camera-how {
-    display: none;
-  }
-}
 .camera-card {
   padding: 14px;
   gap: 6px;
@@ -576,6 +579,21 @@ a {
 }
 .camera-note {
   font-size: 13px;
+}
+/* a screen up to 680 tall gets the small card: no how-to line, less room round the heading and between the
+   rows, so the warden it shows stays above it, feet and all, under a phone's taller hud. just over 680 the
+   full card still leaves him 16px of room. the sliders and buttons keep their full 44px */
+@media (max-height: 680px) {
+  .camera-how {
+    display: none;
+  }
+  .camera-card {
+    padding: 8px 14px;
+    gap: 2px;
+  }
+  .camera-heading h2 {
+    font-size: 18px;
+  }
 }
 @media (orientation: landscape) and (max-height: 600px) {
   .sheet.camera-sheet {
@@ -1104,11 +1122,13 @@ a {
     scale: 1.15;
   }
 }
-.alert-arrow {
+.alert-arrow,
+.go-arrow {
   width: 0;
   height: 0;
 }
-.alert-arrow i {
+.alert-arrow i,
+.go-arrow i {
   position: absolute;
   left: 0;
   top: 0;
@@ -1119,7 +1139,8 @@ a {
   transform-origin: 0 0;
   transform: rotate(var(--turn, 90deg)) translate(20px, -10px);
 }
-.alert-arrow b {
+.alert-arrow b,
+.go-arrow b {
   position: absolute;
   left: -16px;
   top: -16px;
@@ -1133,6 +1154,14 @@ a {
   color: #ffffff;
   font: 900 18px var(--font-display);
   animation: wobble 0.4s ease-in-out infinite alternate;
+}
+/* the way to the desk: the same arrow in the game's own yellow, with nothing alarming in it */
+.go-arrow i {
+  border-left-color: var(--accent);
+}
+.go-arrow b {
+  background: var(--accent);
+  animation-duration: 0.7s;
 }
 .stick {
   width: 88px;
@@ -1164,6 +1193,7 @@ a {
 @media (prefers-reduced-motion: reduce) {
   .burst b,
   .alert-arrow b,
+  .go-arrow b,
   .pop b,
   .cure b,
   .sparkle i {
@@ -1219,7 +1249,8 @@ a {
   .rank small {
     font-size: 15px;
   }
-  .stat span {
+  .stat span,
+  .rank .word {
     font-size: 16px;
   }
   .corner {

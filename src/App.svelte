@@ -223,6 +223,7 @@
     camera: () => ({ ...camera }),
     drawn: () => (view ? { webgl: true, frames, ...view.info() } : { webgl: false, frames }),
     warden: () => (view ? view.where(world, { x: 0, y: 0, on: false }) : null),
+    spot: (x: number, y: number) => (view ? view.screen(x, 0, y, { x: 0, y: 0, on: false }) : null),
     sound: () => sound.report(),
     pops: () => overlay?.shown() ?? null,
     staffHolds: () => overlay?.staffHolds() ?? null,
@@ -620,11 +621,11 @@
     </div>
     <div class="stats">
       <div class="stat" id="coins" bind:this={coinsEl} aria-label={`money: $${coins}`}><svg class="money-mark" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2" /><ellipse cx="12" cy="12" rx="3.5" ry="3" /></svg>{#key coinJump}<b class:jump={coinJump > 0}>{coins}</b>{/key}</div>
-      <div class="stat" id="line" aria-label={`leading ${lineNow} of ${lineMax}`}><span>line</span><b class:full={lineNow >= lineMax}>{lineNow}/{lineMax}</b></div>
+      <div class="stat" id="line" aria-label={`following you: ${lineNow} of ${lineMax}`}><span>following</span><b class:full={lineNow >= lineMax}>{lineNow}/{lineMax}</b></div>
       <div class="stat" id="crowd"><span>beds</span><b>{crowd}</b></div>
       <div class="rank" id="rank" role="img" aria-label={`level ${rank}, ${stars} of ${need} stars to the next`}>
         {#key starJump}<svg class="badge" class:jump={starJump > 0} viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.2 6.6.8-4.9 4.6 1.3 6.6L12 17.4l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z" /></svg>{/key}
-        <b>{rank}</b>
+        <span class="word">level</span><b>{rank}</b>
         <span class="bar"><span class="fill" style:width={`${(100 * stars) / need}%`}></span></span>
         <small>{stars}/{need}</small>
       </div>
@@ -730,7 +731,9 @@
       {:else if sheet === "restart"}
         <h2>start {place} over?</h2>
         <p>this jail, your {skin.noun} and your money here all go away. the map and your other jails stay as they are.</p>
-        <button id="confirm-restart" class="big" onclick={() => { sheet = ""; restart(); }}>start over</button>
+        <!-- keeping her jail is the bright choice and the first one, the one a quick tap finds -->
+        <button id="close" class="big" onclick={closeSheet}>keep playing</button>
+        <button id="confirm-restart" onclick={() => { sheet = ""; restart(); }}>start over</button>
       {:else if sheet === "map"}
         <h2>map</h2>
         <ul class="jails" id="jails">
@@ -768,7 +771,7 @@
           <button id="level-ok" class="big" autofocus onclick={closeSheet}>ok</button>
         </div>
       {/if}
-      {#if sheet !== "camera" && sheet !== "level" && sheet !== "unlocked" && sheet !== "elsewhere"}<button id="close" class="big" onclick={closeSheet}>{sheet === "restart" ? "keep playing" : "back"}</button>{/if}
+      {#if sheet !== "camera" && sheet !== "level" && sheet !== "unlocked" && sheet !== "elsewhere" && sheet !== "restart"}<button id="close" class="big" onclick={closeSheet}>back</button>{/if}
     </div>
   </dialog>
 {/if}
