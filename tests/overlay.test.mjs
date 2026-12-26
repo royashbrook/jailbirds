@@ -29,7 +29,7 @@ function page() {
   const world = create(LEVELS, 0);
   // a flat stand-in camera: a spot in the world is the same spot on the screen, a height
   // lifts it, and anything left of the screen's edge is out of sight
-  const view = { height: HEAD, screen: (x, h, y, out) => Object.assign(out, { x, y: y - h, on: x >= 0 }) };
+  const view = { height: HEAD, sees: () => true, screen: (x, h, y, out) => Object.assign(out, { x, y: y - h, on: x >= 0 }) };
   const draw = (now) => overlay.update(world, LEVELS[0], view, { squabble: "hey!" }, { full: "full!", noBed: "no beds!" }, null, 390, 700, now);
   const up = (cls) => made.filter((el) => el.className === cls && !el.hidden);
   const pops = () => up("pop").map((el) => `${el.firstElementChild.textContent}${el.classList.contains("star") ? " star" : ""}`).sort();
@@ -182,7 +182,7 @@ test("a pad whose middle is off the screen gets no price tag, on any side; one j
   const pad = LEVELS[0].pads.find((x) => x.id === "line1"), level = { ...LEVELS[0], pads: [pad] };
   // the real view calls a point up to 40px past the edge on screen, so a bubble does not blink out at the edge
   const tagWith = (sx, sy) => {
-    const view = { height: HEAD, screen: (x, h, y, out) => {
+    const view = { height: HEAD, sees: () => true, screen: (x, h, y, out) => {
       out.x = x - pad.at.x + sx;
       out.y = y - pad.at.y + sy;
       out.on = out.x > -40 && out.y > -40 && out.x < W + 40 && out.y < H + 40;
@@ -323,7 +323,7 @@ test("a squabble's burst says a new comic shout every so often, from the skin's 
   const overlay = createOverlay({ append() {} });
   const world = create(LEVELS, 0);
   world.alert = { x: 200, y: 300, ids: [], held: 0 };
-  const view = { height: HEAD, screen: (x, h, y, out) => Object.assign(out, { x, y: y - h, on: x >= 0 }) };
+  const view = { height: HEAD, sees: () => true, screen: (x, h, y, out) => Object.assign(out, { x, y: y - h, on: x >= 0 }) };
   const said = (now) => {
     overlay.update(world, LEVELS[0], view, pegs, { full: "max!", noBed: "no beds!" }, null, 390, 700, now);
     return made.find((el) => el.className === "burst").firstElementChild.textContent;

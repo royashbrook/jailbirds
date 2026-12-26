@@ -228,7 +228,7 @@ export function opens(a: Atlas, levels: LevelDef[], id: string): Opens | null {
   return { home: home.id, tag: pad.label ?? pad.id, rank, reached: at >= rank };
 }
 
-export type Row ={ id: string; name: string; state: "here" | "open" | "locked" | "later" };
+export type Row = { id: string; name: string; state: "here" | "open" | "locked" | "later" };
 /** the map as the screen lists it */
 export function rows(a: Atlas, places: { id: string; name: string; later?: true }[]): Row[] {
   return places.map((p) => ({

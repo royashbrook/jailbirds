@@ -20,7 +20,7 @@ import {
 import type { Agent, AnyStation, Coin, LevelDef, Mood, Rect, RoomDef, World } from "../engine/types.ts";
 import type { Action, Palette, Part, Pose, Skin } from "../skins/types.ts";
 import {
-  BAG_AT, buildScene, CARE_BED_SHAPE, HOME_BED_SHAPE, PAPER_TOP, rubbleStones, seesFloor, sightWalls, STAMP_PAD, stoneColour, stoneGeometry, type Built, type SightWall,
+  aimCut, BAG_AT, buildScene, CARE_BED_SHAPE, HOME_BED_SHAPE, PAPER_TOP, rubbleStones, seesFloor, sightWalls, STAMP_PAD, stoneColour, stoneGeometry, type Built, type SightWall,
 } from "./scene.ts";
 import type { CameraSettings } from "./camera.ts";
 
@@ -539,8 +539,7 @@ export function createView(canvas: HTMLCanvasElement, skin: Skin) {
   }
 
   /** whether no wall stands between the camera and a spot on the floor, as the walls are drawn right now */
-  const sees = (x: number, y: number) =>
-    seesFloor(sight, camera.position, built?.wallFocus ?? target, (Math.asin((camera.position.y - look.y) / camera.position.distanceTo(look)) * 180) / Math.PI, x, y);
+  const sees = (x: number, y: number) => !built || seesFloor(sight, camera.position, built.cut, x, y);
 
   /** how far the warden is lifted off the floor, for anything placed over his head */
   const lift = (w: World) => (riding(w) ? SADDLE : 0);
@@ -647,7 +646,7 @@ export function createView(canvas: HTMLCanvasElement, skin: Skin) {
     // where each character stands this frame, blended between steps
     const me = w.agents[0], mp = past?.get(me.id);
     const fx = mp ? mp.x + (me.x - mp.x) * alpha : me.x, fy = mp ? mp.y + (me.y - mp.y) * alpha : me.y;
-    built?.wallFocus.set(fx, fy);
+    if (built) aimCut(built.cut, fx, fy, settings.tilt);
     frame({ x: fx, y: fy, h: lift(w) }, dt, settings);
     // the balloon and the rainbow are beyond the north fence: once the camera has turned round past them
     // they would stand between it and the jail, so they are only drawn in front of it
@@ -1021,6 +1020,7 @@ export function createView(canvas: HTMLCanvasElement, skin: Skin) {
       tiers: built?.tiers ?? 0,
       training: built?.training ?? 0,
       decor: built?.decor ?? 0,
+      marks: { stripes: built?.marks.stripes ?? 0, feet: built?.marks.feet ?? 0 },
       sky: !!built?.sky.visible,
       bus: bus.painted(),
       rubble: {
