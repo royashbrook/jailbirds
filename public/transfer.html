@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111530">
+<title>Save files · Game Shelf</title>
+<link rel="stylesheet" href="/transfer.css">
+<script type="module" src="/transfer.js"></script>
+</head>
+<body>
+<main>
+<a class="back" href="/">‹ Jailbirds</a>
+<h1>Save files</h1>
+<p>This file holds only Jailbirds. Open Files on the Game Shelf to bring it over. Your original stays here.</p>
+<section id="actions">
+<label for="which">Back up</label>
+<select id="which"></select>
+<button id="make">Prepare backup</button>
+<div id="ready" hidden>
+<button id="share" hidden>Share · Save to Files</button>
+<a id="download" download>Download file</a>
+<p>On iPhone or iPad, choose Save to Files, then iCloud Drive or On My Device. Keep this copy private.</p>
+</div>
+<hr>
+<h2>Restore</h2>
+<p id="pick-help">Choose a shelf backup or individual game files. Close other game tabs first.</p>
+<button id="load">Load from Files</button>
+<input type="file" id="pick" multiple hidden>
+<details id="legacy">
+<summary>Have a save code or rescue link?</summary>
+<label for="code">Paste a progress backup, not a shared level.</label>
+<textarea id="code" rows="3" autocapitalize="none" autocomplete="off" spellcheck="false"></textarea>
+<button id="read">Check save</button>
+</details>
+</section>
+<section id="review" hidden>
+<h2>Check before restoring</h2>
+<ul></ul>
+<p>Replace means all saved progress and creations for that game here will be replaced. Other games stay as they are.</p>
+<button id="cancel">Cancel</button>
+<button id="confirm">Restore listed saves</button>
+</section>
+<p role="status" id="notice"></p>
+</main>
+</body>
+</html>

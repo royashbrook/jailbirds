@@ -719,6 +719,7 @@
         <p>once you have a nurse, someone may get a tummy ache, a cold or a stubbed toe. a red heart over them means walk them to the nurse. nobody gets hurt for good, they just get sad until you do.</p>
         <p>pay the next jail price tag to open a new jail on the map. tap map to go between your jails: each one keeps going right where you left it.</p>
         <p class="ethos">{ETHOS}</p>
+        <button type="button" id="game-files" onclick={() => location.replace('/transfer.html')}>Save / load files</button>
         <p class="version">version {__APP_VERSION__}</p>
         <div class="row">
           <button onclick={checkUpdate}>check for update</button>
